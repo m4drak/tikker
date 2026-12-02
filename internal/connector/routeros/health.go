@@ -63,20 +63,44 @@ func (c *Conn) lteInterfaces(ctx context.Context, op string) ([]lteInterface, er
 	return out, nil
 }
 
-// Health implements connector.Connector.
+// Health implements connector.Connector. The port is looked up in
+// /interface/lte first (one request, as before ADR 0005) and only then in
+// /port; a serial port is checked by serialHealth.
 func (c *Conn) Health(ctx context.Context, ch connector.ChannelRef) (connector.ChannelHealth, error) {
-	ifaces, err := c.lteInterfaces(ctx, opHealth)
+	h, err := c.health(ctx, ch)
 	if err != nil {
 		c.log.Warn("health check failed", slog.String("port", ch.Port), slog.Any("error", err))
+	}
+	return h, err
+}
+
+func (c *Conn) health(ctx context.Context, ch connector.ChannelRef) (connector.ChannelHealth, error) {
+	ifaces, err := c.lteInterfaces(ctx, opHealth)
+	if err != nil {
 		return connector.ChannelHealth{}, err
 	}
 	for _, it := range ifaces {
 		if it.name == ch.Port {
-			h, err := c.portHealth(ctx, opHealth, it)
-			if err != nil {
-				c.log.Warn("health check failed", slog.String("port", ch.Port), slog.Any("error", err))
+			if ch.ModemChannel != nil {
+				return connector.ChannelHealth{}, localError(domain.KindPermanent, opHealth,
+					fmt.Errorf("%w: port %q, channel %d", ErrModemChannelOnLTE, ch.Port, *ch.ModemChannel))
 			}
-			return h, err
+			return c.portHealth(ctx, opHealth, it)
+		}
+	}
+
+	ports, err := c.serialPorts(ctx, opHealth)
+	switch {
+	case err == nil:
+	case isMissingCommand(err):
+		// No /port menu: the port cannot be a serial modem either.
+		ports = nil
+	default:
+		return connector.ChannelHealth{}, err
+	}
+	for _, sp := range ports {
+		if sp.name == ch.Port {
+			return c.serialHealth(ctx, ch, sp)
 		}
 	}
 	return connector.ChannelHealth{}, localError(domain.KindPermanent, opHealth, fmt.Errorf("%w: %q", ErrUnknownPort, ch.Port))

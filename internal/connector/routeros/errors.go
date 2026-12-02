@@ -38,8 +38,21 @@ var (
 	// ErrInvalidMessage: the message cannot be sent at all (no recipient,
 	// characters outside GSM-7).
 	ErrInvalidMessage = errors.New("invalid message")
-	// ErrUnknownPort: the channel's port is not an LTE interface of the device.
-	ErrUnknownPort = errors.New("unknown LTE port")
+	// ErrUnknownPort: the channel's port is neither an LTE interface nor a
+	// serial port (/port) of the device.
+	ErrUnknownPort = errors.New("unknown modem port")
+	// ErrModemChannelOnLTE: the channel has a modem channel (ModemChannel)
+	// but its port is an LTE interface, which has no serial channels
+	// (ADR 0005). Permanent.
+	ErrModemChannelOnLTE = errors.New("modem channel set for an LTE port")
+	// ErrModemChannelConflict: the effective SMS channel of a serial port
+	// (ModemChannel, or the /tool sms default) is the data channel of an
+	// enabled ppp-client on that port, so the PPP session holds it
+	// (ADR 0005). Permanent.
+	ErrModemChannelConflict = errors.New("modem channel is the ppp-client data channel")
+	// ErrModemChannelRange: the effective SMS channel of a serial port is
+	// not one of the port's channels (0..channels-1). Permanent.
+	ErrModemChannelRange = errors.New("modem channel out of range")
 	// ErrFingerprintMismatch: the device presented a certificate other than
 	// the pinned one.
 	ErrFingerprintMismatch = errors.New("certificate fingerprint mismatch")

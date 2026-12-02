@@ -19,7 +19,9 @@ import (
 
 // Inbox field names (research W8). ASSUMPTION(T00): "port" exists only on
 // some versions (if at all); without it the inbox belongs to the port set in
-// /tool sms.
+// /tool sms. ASSUMPTION(T68): entries carry no modem channel either, so a
+// channel with a ModemChannel gets them only when it equals the /tool sms
+// "channel" (ADR 0005 §5).
 const (
 	fieldID        = ".id"
 	fieldPhone     = "phone"
@@ -75,12 +77,19 @@ func (c *Conn) FetchInbox(ctx context.Context, ch connector.ChannelRef) ([]conne
 		}
 	}
 	if !withPort {
-		recv, err := c.receivePort(ctx)
+		recv, err := c.smsSettings(ctx, opFetchInbox)
 		if err != nil {
 			return nil, err
 		}
-		if recv != "" && recv != ch.Port {
+		if recv.port != "" && recv.port != ch.Port {
 			// The inbox belongs to another port of this device.
+			return nil, nil
+		}
+		if ch.ModemChannel != nil && (recv.channel == nil || *recv.channel != *ch.ModemChannel) {
+			// ADR 0005 §5: the inbox belongs to the /tool sms receive
+			// channel; another modem channel of the same port gets
+			// nothing (also when the router does not report the channel).
+			c.log.Debug("inbox belongs to another modem channel", slog.String("port", ch.Port))
 			return nil, nil
 		}
 	}
@@ -103,19 +112,6 @@ func (c *Conn) FetchInbox(ctx context.Context, ch connector.ChannelRef) ([]conne
 	}
 	c.log.Debug("inbox fetched", slog.String("port", ch.Port), slog.Int("count", len(out)))
 	return out, nil
-}
-
-// receivePort returns the port /tool sms receives on.
-func (c *Conn) receivePort(ctx context.Context) (string, error) {
-	resp, err := c.do(ctx, call{op: opFetchInbox, method: http.MethodGet, path: "/tool/sms"})
-	if err != nil {
-		return "", err
-	}
-	var settings record
-	if err := decode(opFetchInbox, "/tool/sms", resp, &settings); err != nil {
-		return "", err
-	}
-	return settings.str("port"), nil
 }
 
 // Delete variants, detected on first use and remembered per device.
