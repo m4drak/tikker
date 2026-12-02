@@ -103,8 +103,14 @@ Obraz budujesz z repozytorium (`make docker-buildx` daje archiwum OCI `dist/tikk
 obrazów w rejestrze masz dwie drogi:
 
 - wgraj własny obraz do swojego rejestru i podaj go w `image`;
-- albo użyj `file=` zamiast `remote-image=` w `/container add` z archiwum wgranym na router (wymaga zmiany skryptu;
-  [niezweryfikowane na sprzęcie]).
+- albo wgraj na router archiwum obrazu dla jego architektury i podaj ścieżkę w `imageFile` (np. `usb1/tikker.tar`);
+  skrypt użyje wtedy `file=` zamiast `remote-image=`. RouterOS oczekuje archiwum jednej architektury
+  (np. `docker save` obrazu zbudowanego z `--platform linux/arm64`), a nie wieloarchitekturowego indeksu OCI
+  [niezweryfikowane na sprzęcie].
+
+Bez opublikowanego obrazu pobieranie z `ghcr.io` kończy się w logu błędem `fetch manifest failed: ... auth error`
+(rejestr odpowiada tak samo na brak obrazu i brak uprawnień). Kontener zostaje wtedy dodany bez obrazu: usuń go
+(`/container remove [find comment=tikker]`), ustaw `image` lub `imageFile` i uruchom skrypt ponownie.
 
 Rejestr domyślny to `https://registry-1.docker.io` (`/container config registry-url`); dla innego rejestru zmień
 polecenie w skrypcie (dane logowania do rejestru: RouterOS ≥ 7.8).

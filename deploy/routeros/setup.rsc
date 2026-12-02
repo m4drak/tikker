@@ -49,8 +49,12 @@
 :local vethPrefix "24"
 :local vethNetwork "172.17.0.0/24"
 
-# Image (the published image name is a placeholder until the first release).
+# Image from a registry. ghcr.io/m4drak/tikker is published by the release workflow
+# (a v* tag); until the first release it does not exist and the pull ends with "auth error".
 :local image "ghcr.io/m4drak/tikker:latest"
+# Alternatively an image archive uploaded to the router (docker save / OCI tar for the
+# router's architecture), e.g. "usb1/tikker.tar". When set, it is used instead of image.
+:local imageFile ""
 # Storage medium (USB/microSD recommended: internal flash wears out, see the guide).
 # Path relative to the router root, e.g. "usb1/tikker" or "disk1/tikker".
 :local mediaPath "usb1/tikker"
@@ -254,17 +258,41 @@
   :if ([:len [/system logging find topics=container]] = 0) do={ /system logging add topics=container action=memory }
 
   # --- the container itself
+  # Container state. RouterOS before 7.20 has a "status" property; newer versions expose
+  # flags (running, stopped, extracting, error) instead, and "get ... status" fails.
+  # [WERYFIKACJA: flag names on 7.20+]
+  :local ctrState do={
+    :local info [/container get [find comment="tikker"]]
+    :if ([:typeof ($info->"status")] = "str") do={ :return ($info->"status") }
+    :foreach s in={"running";"stopped";"extracting";"error"} do={
+      :if (($info->$s) = true) do={ :return $s }
+    }
+    :return "unknown"
+  }
+
   :if ([:len [/container find comment="tikker"]] = 0) do={
-    :set cmd [:parse ("/container add remote-image=\"" . $image . "\" interface=\"" . $vethName . "\" " . $envsParam . "=tikker " . $mountsParam . "=tikker-data root-dir=\"" . $mediaPath . "/root\" logging=yes start-on-boot=yes user=\"" . $ctrUser . "\" memory-max=" . $ctrMemoryMax . " dns=" . $vethGateway . " comment=tikker")]
+    :local source ("remote-image=\"" . $image . "\"")
+    :if ([:len $imageFile] > 0) do={ :set source ("file=\"" . $imageFile . "\"") }
+    :set cmd [:parse ("/container add " . $source . " interface=\"" . $vethName . "\" " . $envsParam . "=tikker " . $mountsParam . "=tikker-data root-dir=\"" . $mediaPath . "/root\" logging=yes start-on-boot=yes user=\"" . $ctrUser . "\" memory-max=" . $ctrMemoryMax . " dns=" . $vethGateway . " comment=tikker")]
     $cmd
     :log info "tikker setup: container added, extracting the image"
-    # Pulling and extracting is asynchronous: wait for status=stopped (up to ~5 min).
+    # Pulling and extracting is asynchronous: wait for stopped (up to ~5 min), stop on error.
     :local waited 0
-    :while ([/container get [find comment="tikker"] status] != "stopped" && $waited < 300) do={ :delay 1s; :set waited ($waited + 1) }
+    :local state [$ctrState]
+    :while ($state != "stopped" && $state != "running" && $state != "error" && $waited < 300) do={
+      :delay 1s
+      :set waited ($waited + 1)
+      :set state [$ctrState]
+    }
   } else={
     :log info "tikker setup: container already exists (updating the image: see the guide)"
   }
-  :if ([/container get [find comment="tikker"] status] = "stopped") do={ /container start [find comment="tikker"] }
+  :local state [$ctrState]
+  :if ($state = "stopped") do={ /container start [find comment="tikker"] }
+  :if ($state != "stopped" && $state != "running") do={
+    /system script environment remove [find name="tikkerSetupVal"]
+    :error "setup.rsc: container image not ready (state: $state). Check the log (topic container); to retry, remove the tikker container and run the script again"
+  }
 
   # Drop the temporary global (it may have held the admin password).
   /system script environment remove [find name="tikkerSetupVal"]
