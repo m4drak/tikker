@@ -361,6 +361,12 @@ Rozkład: Opus 6, Sonnet 13, Haiku 9. Przeglądy krzyżowe są dodatkowe (§1.2)
 a połączenie danych jako `/interface ppp-client`. SMS idą przez `/tool sms` z `port=usb2` i numerem kanału
 innym niż kanał danych PPP. Decyzja: [ADR 0005](adr/0005-modemy-szeregowe.md).
 
+**Stan (2026-12-02):** T60–T67 zrobione na gałęzi `claude/focused-pascal-sbedbo` (do przeglądu człowieka: ADR 0005,
+kontrakt T61, konektor T63). Test E2E na fake RouterOS (`-serial usb2:3:0:1`): test urządzenia wykrywa port szeregowy
+z sugerowanym kanałem, kanał `usb2`/2 jest `ok`, SMS idzie z `channel=2`, kanał danych PPP i `modem_channel` na porcie
+LTE dają `down` z czytelnym powodem. Otwarte: T68 (sprzęt); opcja konektora `SerialInfo` nie ma jeszcze zmiennej
+konfiguracyjnej (konfiguracja nie ma wzorca opcji `routeros-rest`), więc `ppp-client info` jest wyłączone.
+
 Poza zakresem: modemy HiLink (widoczne jako ethernet, RouterOS nie obsługuje w nich SMS) i konektor `agent`
 (odrzuca kanał szeregowy błędem `Permanent`; obsługa w osobnym zadaniu po T00).
 
