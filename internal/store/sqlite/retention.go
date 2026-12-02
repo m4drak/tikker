@@ -39,6 +39,7 @@ func (s *Store) Retain(ctx context.Context, now time.Time, bodyRetention time.Du
 
 // RunRetention calls [Store.Retain] immediately and then every interval until
 // ctx is cancelled. Failures are logged and do not stop the loop.
+// The server uses its backend-independent retention loop.
 func (s *Store) RunRetention(ctx context.Context, clk clock.Clock, interval, bodyRetention time.Duration, log *slog.Logger) {
 	if log == nil {
 		log = slog.Default()
