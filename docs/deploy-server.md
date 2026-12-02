@@ -85,7 +85,7 @@ Token API utwórz w panelu (przy `DynamicUser` nie ma stałego konta systemowego
 
 Domyślną bazą jest SQLite. Aby korzystać z PostgreSQL, utwórz bazę i nadaj
 użytkownikowi tikkera uprawnienia do tworzenia tabel i indeksów w wybranym
-schemacie. Ustaw poniższe zmienne w pliku środowiska usługi.
+schemacie do wykonania migracji. Ustaw poniższe zmienne w pliku środowiska usługi.
 
 ```sh
 TIKKER_DB_DRIVER=postgres
@@ -94,7 +94,13 @@ TIKKER_DB_DSN=postgres://tikker:<hasło>@db.example.com:5432/tikker?sslmode=veri
 
 W Docker Compose przekaż te zmienne do sekcji `environment` usługi
 `tikker`. Tikkera można też skonfigurować polami `db_driver` i `db_dsn` w
-`config.yaml`. Traktuj DSN jak hasło. Przy starcie tikker sam stosuje migracje.
+`config.yaml`. Traktuj DSN jak hasło. Dla zdalnej bazy zalecane jest
+`sslmode=verify-full`. Domyślny tryb `prefer` dopuszcza połączenie bez TLS.
+`db_dsn` wymaga ustawienia sterownika `postgres`.
+
+Przy starcie tikker stosuje brakujące migracje. Jeśli schemat jest aktualny,
+konto aplikacji nie potrzebuje uprawnień do tworzenia tabel. Polecenie
+`tikker token create` wymaga aktualnego schematu i nie uruchamia migracji.
 Zmiana sterownika nie przenosi istniejących danych SQLite. Katalog danych
 nadal przechowuje m.in. plik `secret.key`, jeśli aplikacja korzysta z klucza
 z pliku. Zachowaj go razem z kopią bazy.

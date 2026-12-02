@@ -198,7 +198,10 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 	}
 	creds := secrets.NewDeviceCredentials(ring)
 
-	st, err := openStore(ctx, cfg, clk)
+	if cfg.PostgresAllowsRemotePlaintext() {
+		log.Warn("PostgreSQL connection allows remote plaintext; use sslmode=verify-full")
+	}
+	st, err := openStore(ctx, cfg, clk, false)
 	if err != nil {
 		return nil, fmt.Errorf("database: %w", err)
 	}
@@ -428,10 +431,10 @@ func (a *App) initPipeline(creds *secrets.DeviceCredentials, reg *connector.Regi
 	return nil
 }
 
-func openStore(ctx context.Context, cfg config.Config, clk clock.Clock) (store.Store, error) {
+func openStore(ctx context.Context, cfg config.Config, clk clock.Clock, verifySchemaOnly bool) (store.Store, error) {
 	switch cfg.DBDriver {
 	case "postgres":
-		return pg.Open(ctx, pg.Options{DSN: string(cfg.DBDSN), Clock: clk})
+		return pg.Open(ctx, pg.Options{DSN: string(cfg.DBDSN), Clock: clk, VerifySchemaOnly: verifySchemaOnly})
 	case "", "sqlite":
 		path := filepath.Join(cfg.DataDir, DatabaseFile)
 		st, err := sqlite.Open(ctx, sqlite.Options{Path: path, Synchronous: cfg.SQLiteSynchronous, Clock: clk})

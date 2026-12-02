@@ -73,76 +73,110 @@ func loadMigrations(fsys fs.FS, dir string) ([]migration, error) {
 // migrate brings the database to the latest schema. Applied migrations are
 // verified by checksum; new ones run in a single transaction, in order.
 // When everything is up to date nothing is written.
-func migrate(ctx context.Context, db *sql.DB, clk clock.Clock) error {
+func migrate(ctx context.Context, db *sql.DB, clk clock.Clock, verifyOnly bool) error {
 	ms, err := loadMigrations(migrationFiles, "migrations")
 	if err != nil {
 		return err
 	}
+	applied, err := readApplied(ctx, db, ms)
+	if err != nil || len(applied) == len(ms) {
+		return err
+	}
+	if verifyOnly {
+		return errors.New("postgres: database schema is not up to date; start `tikker serve` first")
+	}
 	return runWriteTx(ctx, db, func(tx *sql.Tx) error {
-		return applyMigrations(ctx, queryHandle{tx}, clk, ms)
+		// Resolve the schema owning the migration table. On first boot use
+		// the target schema for CREATE so concurrent opens share the lock.
+		var namespace int
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(
+			(SELECT relnamespace FROM pg_catalog.pg_class WHERE oid = to_regclass('schema_migrations')),
+			(SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = current_schema())
+		)::int`).Scan(&namespace)
+		if err != nil {
+			return fmt.Errorf("postgres: resolve migration namespace: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(1953065835, $1)`, namespace); err != nil {
+			return fmt.Errorf("postgres: lock migrations: %w", err)
+		}
+		applied, err := readApplied(ctx, tx, ms)
+		if err != nil || len(applied) == len(ms) {
+			return err
+		}
+		if applied == nil {
+			if _, err := tx.ExecContext(ctx, `CREATE TABLE schema_migrations (
+				version    INTEGER NOT NULL PRIMARY KEY,
+				name       TEXT    NOT NULL,
+				checksum   TEXT    NOT NULL,
+				applied_at BIGINT NOT NULL
+			)`); err != nil {
+				return fmt.Errorf("postgres: create schema_migrations: %w", err)
+			}
+		}
+
+		for _, m := range ms {
+			if _, ok := applied[m.version]; ok {
+				continue
+			}
+			if err := applyOne(ctx, tx, clk, m); err != nil {
+				return fmt.Errorf("postgres: migration %04d_%s: %w", m.version, m.name, err)
+			}
+		}
+		return nil
 	})
 }
 
-func applyMigrations(ctx context.Context, db execer, clk clock.Clock, ms []migration) error {
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
-		version    INTEGER NOT NULL PRIMARY KEY,
-		name       TEXT    NOT NULL,
-		checksum   TEXT    NOT NULL,
-		applied_at BIGINT NOT NULL
-	)`); err != nil {
-		return fmt.Errorf("postgres: create schema_migrations: %w", err)
+// readApplied returns nil when the migration table has not been installed.
+func readApplied(ctx context.Context, db execer, ms []migration) (map[int]string, error) {
+	var exists bool
+	if err := db.QueryRowContext(ctx, `SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&exists); err != nil {
+		return nil, fmt.Errorf("postgres: check schema_migrations: %w", err)
 	}
-
+	if !exists {
+		return nil, nil
+	}
 	applied := map[int]string{} // version -> checksum
 	rows, err := db.QueryContext(ctx, `SELECT version, checksum FROM schema_migrations ORDER BY version`)
 	if err != nil {
-		return fmt.Errorf("postgres: read schema_migrations: %w", err)
+		return nil, fmt.Errorf("postgres: read schema_migrations: %w", err)
 	}
 	for rows.Next() {
 		var v int
 		var sum string
 		if err := rows.Scan(&v, &sum); err != nil {
 			_ = rows.Close()
-			return fmt.Errorf("postgres: read schema_migrations: %w", err)
+			return nil, fmt.Errorf("postgres: read schema_migrations: %w", err)
 		}
 		applied[v] = sum
 	}
 	if err := rows.Close(); err != nil {
-		return fmt.Errorf("postgres: read schema_migrations: %w", err)
+		return nil, fmt.Errorf("postgres: read schema_migrations: %w", err)
 	}
 	if err := rows.Err(); err != nil {
-		return fmt.Errorf("postgres: read schema_migrations: %w", err)
+		return nil, fmt.Errorf("postgres: read schema_migrations: %w", err)
 	}
 
 	known := map[int]bool{}
 	for _, m := range ms {
 		known[m.version] = true
 		if sum, ok := applied[m.version]; ok && sum != m.checksum {
-			return fmt.Errorf("%w: %04d_%s", ErrMigrationChecksum, m.version, m.name)
+			return nil, fmt.Errorf("%w: %04d_%s", ErrMigrationChecksum, m.version, m.name)
 		}
 	}
 	for v := range applied {
 		if !known[v] {
-			return fmt.Errorf("%w: unknown migration %04d", ErrSchemaTooNew, v)
+			return nil, fmt.Errorf("%w: unknown migration %04d", ErrSchemaTooNew, v)
 		}
 	}
 
-	for _, m := range ms {
-		if _, ok := applied[m.version]; ok {
-			continue
-		}
-		if err := applyOne(ctx, db, clk, m); err != nil {
-			return fmt.Errorf("postgres: migration %04d_%s: %w", m.version, m.name, err)
-		}
-	}
-	return nil
+	return applied, nil
 }
 
-func applyOne(ctx context.Context, db execer, clk clock.Clock, m migration) error {
-	if _, err := db.ExecContext(ctx, m.sql); err != nil {
+func applyOne(ctx context.Context, tx *sql.Tx, clk clock.Clock, m migration) error {
+	if _, err := tx.ExecContext(ctx, m.sql); err != nil {
 		return err
 	}
-	_, err := db.ExecContext(ctx,
+	_, err := tx.ExecContext(ctx,
 		`INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES ($1, $2, $3, $4)`,
 		m.version, m.name, m.checksum, toMS(clk.Now()))
 	return err

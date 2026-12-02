@@ -150,6 +150,11 @@ func (r *messageRepo) Enqueue(ctx context.Context, msgs []domain.Message, idem s
 	var res store.EnqueueResult
 	err := r.h.write(ctx, func(q execer) error {
 		if idem.Key != "" {
+			// A concurrent retry must replay or reject the same key.
+			lockKey := marshalJSON([]string{actorString(prepared[0].CreatedBy), idem.Key})
+			if _, err := q.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 'idempotency_keys'::regclass::oid::bigint))`, lockKey); err != nil {
+				return fmt.Errorf("postgres: lock idempotency key: %w", err)
+			}
 			replay, ok, err := checkIdempotency(ctx, q, prepared[0].CreatedBy, idem)
 			if err != nil {
 				return err
@@ -163,6 +168,9 @@ func (r *messageRepo) Enqueue(ctx context.Context, msgs []domain.Message, idem s
 				actorString(prepared[0].CreatedBy), idem.Key, toMS(idem.Since)); err != nil {
 				return fmt.Errorf("postgres: delete stale idempotency key: %w", err)
 			}
+		}
+		if err := lockMessageChannels(ctx, q, prepared); err != nil {
+			return err
 		}
 		ids := make([]string, len(prepared))
 		for i, m := range prepared {
@@ -187,6 +195,24 @@ func (r *messageRepo) Enqueue(ctx context.Context, msgs []domain.Message, idem s
 		return store.EnqueueResult{}, err
 	}
 	return res, nil
+}
+
+// Lock referenced channels in a stable order so deletion sees all active messages.
+func lockMessageChannels(ctx context.Context, q execer, messages []domain.Message) error {
+	ids := make([]string, 0, len(messages))
+	for _, m := range messages {
+		if !m.ChannelID.IsZero() {
+			ids = append(ids, string(m.ChannelID))
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if _, err := q.ExecContext(ctx, `SELECT id FROM channels
+		WHERE id = ANY($1::text[]) ORDER BY id FOR KEY SHARE`, ids); err != nil {
+		return fmt.Errorf("postgres: lock message channels: %w", err)
+	}
+	return nil
 }
 
 // Replay implements [store.MessageRepo].
@@ -293,8 +319,7 @@ func getMessage(ctx context.Context, q execer, id domain.ID) (domain.Message, er
 // eligibleSQL selects queued messages the channel (args: channel ID, channel
 // tags as JSON) may send, ignoring time.
 const eligibleSQL = `m.status = 'queued' AND (m.route_channel_id = $1 OR (m.route_channel_id = '' AND
-	NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(m.route_tags::jsonb) rt
-	            WHERE rt.value NOT IN (SELECT value FROM jsonb_array_elements_text($2::jsonb)))))`
+	$2::jsonb @> m.route_tags::jsonb))`
 
 const dueSQL = `m.next_attempt_at <= $3 AND (m.expires_at = 0 OR m.expires_at > $3)`
 
@@ -320,12 +345,18 @@ func (r *messageRepo) AcquireNext(ctx context.Context, req store.AcquireRequest)
 	var m domain.Message
 	err := r.h.write(ctx, func(q execer) error {
 		var err error
+		// Coordinate only with deletion of this channel. Other workers can
+		// still pick jobs for the same channel.
+		if _, err := q.ExecContext(ctx, `SELECT id FROM channels WHERE id = $1 FOR KEY SHARE`, string(req.ChannelID)); err != nil {
+			return fmt.Errorf("postgres: lock acquire channel: %w", err)
+		}
 		m, err = scanMessage(q.QueryRowContext(ctx,
-			`UPDATE messages
-			    SET status = 'sending', attempts = attempts + 1, channel_id = $1, lease_until = $4
-			  WHERE id = (SELECT m.id FROM messages m
-			               WHERE `+eligibleSQL+` AND `+dueSQL+`
-			               ORDER BY m.next_attempt_at, m.id LIMIT 1)
+			`WITH picked AS (
+				SELECT m.id FROM messages m WHERE `+eligibleSQL+` AND `+dueSQL+`
+				ORDER BY m.next_attempt_at, m.id LIMIT 1 FOR UPDATE SKIP LOCKED
+			)
+			UPDATE messages SET status = 'sending', attempts = attempts + 1, channel_id = $1, lease_until = $4
+			WHERE id IN (SELECT id FROM picked) AND status = 'queued'
 			RETURNING `+messageCols,
 			string(req.ChannelID), tags, now, toMS(req.LeaseUntil)))
 		return err
@@ -423,14 +454,30 @@ func (r *messageRepo) Cancel(ctx context.Context, id domain.ID) (domain.Message,
 	return m, err
 }
 
+// hasMessages skips the write transaction on idle housekeeping passes.
+func (r *messageRepo) hasMessages(ctx context.Context, predicate string, now time.Time) (bool, error) {
+	if r.h.tx != nil {
+		return true, nil
+	}
+	var exists bool
+	if err := r.h.r.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM messages WHERE `+predicate+`)`, toMS(now)).Scan(&exists); err != nil {
+		return false, fmt.Errorf("postgres: check messages: %w", err)
+	}
+	return exists, nil
+}
+
 // RecoverExpiredLeases implements [store.MessageRepo].
 func (r *messageRepo) RecoverExpiredLeases(ctx context.Context, now time.Time, maxAttempts int) ([]store.RecoveredLease, error) {
+	const expired = `status = 'sending' AND lease_until <= ?`
+	if ok, err := r.hasMessages(ctx, expired, now); err != nil || !ok {
+		return nil, err
+	}
 	var out []store.RecoveredLease
 	err := r.h.write(ctx, func(q execer) error {
 		out = nil
 		rows, err := q.QueryContext(ctx,
 			`SELECT id, channel_id, attempts FROM messages
-			  WHERE status = 'sending' AND lease_until <= ? ORDER BY id`, toMS(now))
+			  WHERE `+expired+` ORDER BY id FOR UPDATE`, toMS(now))
 		if err != nil {
 			return fmt.Errorf("postgres: recover: %w", err)
 		}
@@ -489,12 +536,16 @@ func (r *messageRepo) ExpireQueued(ctx context.Context, now time.Time) (int, err
 
 // ExpireQueuedMessages implements [store.MessageRepo].
 func (r *messageRepo) ExpireQueuedMessages(ctx context.Context, now time.Time) ([]domain.Message, error) {
+	const expired = `status = 'queued' AND expires_at <> 0 AND expires_at <= ?`
+	if ok, err := r.hasMessages(ctx, expired, now); err != nil || !ok {
+		return nil, err
+	}
 	var out []domain.Message
 	err := r.h.write(ctx, func(q execer) error {
 		out = nil
 		rows, err := q.QueryContext(ctx,
 			`UPDATE messages SET status = 'failed', last_error = ?
-			  WHERE status = 'queued' AND expires_at <> 0 AND expires_at <= ?
+			  WHERE `+expired+`
 			  RETURNING `+messageCols,
 			domain.LastErrorExpired, toMS(now))
 		if err != nil {
@@ -651,8 +702,8 @@ func (r *messageRepo) PurgeBodies(ctx context.Context, cutoff time.Time) (int, e
 	var n int64
 	err := r.h.write(ctx, func(q execer) error {
 		res, err := q.ExecContext(ctx,
-			`UPDATE messages SET body = ''
-			  WHERE created_at < ? AND body <> ''
+			`UPDATE messages SET body = ''::bytea
+			  WHERE created_at < ? AND body <> ''::bytea
 			    AND status IN ('sent', 'failed', 'cancelled', 'received')`, toMS(cutoff))
 		if err != nil {
 			return fmt.Errorf("postgres: purge bodies: %w", err)

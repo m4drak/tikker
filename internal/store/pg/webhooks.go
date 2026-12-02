@@ -58,14 +58,10 @@ func (r *webhookRepo) Create(ctx context.Context, w domain.Webhook) error {
 	if w.CreatedAt.IsZero() {
 		w.CreatedAt = r.h.s.clk.Now()
 	}
-	secret := w.SecretEnc
-	if secret == nil {
-		secret = []byte{}
-	}
 	return r.h.write(ctx, func(q execer) error {
 		_, err := q.ExecContext(ctx,
 			`INSERT INTO webhooks (`+webhookCols+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			string(w.ID), w.Name, w.URL, secret, eventsJSON(w.Events), boolInt(w.Enabled), toMS(w.CreatedAt))
+			string(w.ID), w.Name, w.URL, nonNullBytes(w.SecretEnc), eventsJSON(w.Events), boolInt(w.Enabled), toMS(w.CreatedAt))
 		if err != nil {
 			return fmt.Errorf("postgres: create webhook: %w", mapErr(err))
 		}
@@ -75,11 +71,11 @@ func (r *webhookRepo) Create(ctx context.Context, w domain.Webhook) error {
 
 // Get implements [store.WebhookRepo].
 func (r *webhookRepo) Get(ctx context.Context, id domain.ID) (domain.Webhook, error) {
-	return getWebhook(ctx, r.h.r, id)
+	return getWebhook(ctx, r.h.r, id, "")
 }
 
-func getWebhook(ctx context.Context, q execer, id domain.ID) (domain.Webhook, error) {
-	w, err := scanWebhook(q.QueryRowContext(ctx, `SELECT `+webhookCols+` FROM webhooks WHERE id = ?`, string(id)))
+func getWebhook(ctx context.Context, q execer, id domain.ID, lock string) (domain.Webhook, error) {
+	w, err := scanWebhook(q.QueryRowContext(ctx, `SELECT `+webhookCols+` FROM webhooks WHERE id = ?`+lock, string(id)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Webhook{}, notFound("webhook", id)
 	}
@@ -117,7 +113,7 @@ func (r *webhookRepo) List(ctx context.Context) ([]domain.Webhook, error) {
 // Subscribed implements [store.WebhookRepo].
 func (r *webhookRepo) Subscribed(ctx context.Context, ev domain.WebhookEvent) ([]domain.Webhook, error) {
 	return r.query(ctx,
-		`WHERE enabled = 1 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(webhooks.events::jsonb) WHERE value = ?)`, string(ev))
+		`WHERE enabled = 1 AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(webhooks.events::jsonb) AS w(value) WHERE w.value = ?)`, string(ev))
 }
 
 // Update implements [store.WebhookRepo]. Changing the URL or disabling the
@@ -130,7 +126,7 @@ func (r *webhookRepo) Update(ctx context.Context, w domain.Webhook) error {
 		secret = w.SecretEnc
 	}
 	return r.h.write(ctx, func(q execer) error {
-		old, err := getWebhook(ctx, q, w.ID)
+		old, err := getWebhook(ctx, q, w.ID, " FOR NO KEY UPDATE")
 		if err != nil {
 			return err
 		}
@@ -229,8 +225,8 @@ func (r *webhookRepo) AddDeliveries(ctx context.Context, ds []domain.WebhookDeli
 			_, err := q.ExecContext(ctx,
 				`INSERT INTO webhook_deliveries (id, webhook_id, event, payload, webhook_version, status, attempts,
 				        next_attempt_at, lease_until, last_error, last_http_code, created_at, updated_at, delivered_at)
-				 VALUES ($1, $2, $3, $4, COALESCE((SELECT version FROM webhooks WHERE id = $2), 1), 'pending', 0, $5, 0, '', 0, $6, $6, 0)`,
-				string(d.ID), string(d.WebhookID), string(d.Event), d.Payload, toMS(next), toMS(created))
+				 VALUES ($1, $2, $3, $4, COALESCE((SELECT version FROM webhooks WHERE id = $2 FOR SHARE), 1), 'pending', 0, $5, 0, '', 0, $6, $6, 0)`,
+				string(d.ID), string(d.WebhookID), string(d.Event), nonNullBytes(d.Payload), toMS(next), toMS(created))
 			if err != nil {
 				return fmt.Errorf("postgres: add delivery: %w", mapErr(err))
 			}
@@ -261,15 +257,17 @@ func (r *webhookRepo) AcquireDelivery(ctx context.Context, now, leaseUntil time.
 	var job store.DeliveryJob
 	err := r.h.write(ctx, func(q execer) error {
 		d, err := scanDelivery(q.QueryRowContext(ctx,
-			`UPDATE webhook_deliveries
-			    SET attempts = attempts + 1, lease_until = $2, updated_at = $1
-			  WHERE id = (SELECT d.id FROM webhook_deliveries d WHERE `+deliveryDueSQL+`
-			               ORDER BY d.next_attempt_at, d.id LIMIT 1)
+			`WITH picked AS (
+				SELECT d.id FROM webhook_deliveries d WHERE `+deliveryDueSQL+`
+				ORDER BY d.next_attempt_at, d.id LIMIT 1 FOR UPDATE SKIP LOCKED
+			)
+			UPDATE webhook_deliveries SET attempts = attempts + 1, lease_until = $2, updated_at = $1
+			WHERE id IN (SELECT id FROM picked) AND status = 'pending' AND lease_until <= $1
 			RETURNING `+deliveryCols, toMS(now), toMS(leaseUntil)))
 		if err != nil {
 			return err
 		}
-		w, err := getWebhook(ctx, q, d.WebhookID)
+		w, err := getWebhook(ctx, q, d.WebhookID, "")
 		if err != nil {
 			return err
 		}

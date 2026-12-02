@@ -91,7 +91,7 @@ func (r *inboundPartRepo) Consume(ctx context.Context, ids []domain.ID, messageI
 			args = append(args, string(id))
 		}
 		_, err := q.ExecContext(ctx,
-			`UPDATE inbound_parts SET message_id = ?, consumed_at = ?, pdu = '', body = ''
+			`UPDATE inbound_parts SET message_id = ?, consumed_at = ?, pdu = '', body = ''::bytea
 			  WHERE message_id = '' AND id IN (`+placeholders(len(ids))+`)`, args...)
 		if err != nil {
 			return fmt.Errorf("postgres: consume inbound parts: %w", err)

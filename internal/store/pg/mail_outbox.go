@@ -75,8 +75,12 @@ func (r *mailOutboxRepo) Acquire(ctx context.Context, now, leaseUntil time.Time)
 	err := r.h.write(ctx, func(q execer) error {
 		var err error
 		n, err = scanMail(q.QueryRowContext(ctx,
-			`UPDATE mail_outbox SET attempts = attempts + 1, lease_until = $2, updated_at = $1
-			  WHERE id = (SELECT id FROM mail_outbox WHERE `+mailDueSQL+` ORDER BY next_attempt_at, id LIMIT 1)
+			`WITH picked AS (
+				SELECT id FROM mail_outbox WHERE `+mailDueSQL+`
+				ORDER BY next_attempt_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+			)
+			UPDATE mail_outbox SET attempts = attempts + 1, lease_until = $2, updated_at = $1
+			WHERE id IN (SELECT id FROM picked) AND status = 'pending' AND lease_until <= $1
 			RETURNING `+mailCols, toMS(now), toMS(leaseUntil)))
 		return err
 	})

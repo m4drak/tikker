@@ -47,14 +47,10 @@ func (r *deviceRepo) Create(ctx context.Context, d domain.Device) error {
 	if d.CreatedAt.IsZero() {
 		d.CreatedAt = r.h.s.clk.Now()
 	}
-	pw := d.PasswordEnc
-	if pw == nil {
-		pw = []byte{}
-	}
 	return r.h.write(ctx, func(q execer) error {
 		_, err := q.ExecContext(ctx,
 			`INSERT INTO devices (`+deviceCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			string(d.ID), d.Name, string(d.Connector), d.BaseURL, d.Username, pw, string(d.TLSMode),
+			string(d.ID), d.Name, string(d.Connector), d.BaseURL, d.Username, nonNullBytes(d.PasswordEnc), string(d.TLSMode),
 			d.CAPEM, d.Fingerprint, boolInt(d.Enabled), toMS(d.CreatedAt), blobArg(d.AgentTokenEnc))
 		if err != nil {
 			return fmt.Errorf("postgres: create device: %w", mapErr(err))
@@ -137,12 +133,15 @@ func blobArg(b []byte) any {
 func (r *deviceRepo) Delete(ctx context.Context, id domain.ID) error {
 	return r.h.write(ctx, func(q execer) error {
 		var one int
-		err := q.QueryRowContext(ctx, `SELECT 1 FROM devices WHERE id = ?`, string(id)).Scan(&one)
+		err := q.QueryRowContext(ctx, `SELECT 1 FROM devices WHERE id = ? FOR UPDATE`, string(id)).Scan(&one)
 		if errors.Is(err, sql.ErrNoRows) {
 			return notFound("device", id)
 		}
 		if err != nil {
 			return fmt.Errorf("postgres: delete device: %w", err)
+		}
+		if _, err := q.ExecContext(ctx, `SELECT id FROM channels WHERE device_id = ? ORDER BY id FOR UPDATE`, string(id)); err != nil {
+			return fmt.Errorf("postgres: lock device channels: %w", err)
 		}
 		err = q.QueryRowContext(ctx,
 			`SELECT 1 FROM messages
@@ -231,8 +230,8 @@ func (r *channelRepo) Create(ctx context.Context, c domain.Channel) error {
 	})
 }
 
-func getChannel(ctx context.Context, q execer, id domain.ID) (domain.Channel, error) {
-	c, err := scanChannel(q.QueryRowContext(ctx, `SELECT `+channelCols+` FROM channels c WHERE c.id = ?`, string(id)))
+func getChannel(ctx context.Context, q execer, id domain.ID, lock string) (domain.Channel, error) {
+	c, err := scanChannel(q.QueryRowContext(ctx, `SELECT `+channelCols+` FROM channels c WHERE c.id = ?`+lock, string(id)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Channel{}, notFound("channel", id)
 	}
@@ -244,7 +243,7 @@ func getChannel(ctx context.Context, q execer, id domain.ID) (domain.Channel, er
 
 // Get implements [store.ChannelRepo].
 func (r *channelRepo) Get(ctx context.Context, id domain.ID) (domain.Channel, error) {
-	return getChannel(ctx, r.h.r, id)
+	return getChannel(ctx, r.h.r, id, "")
 }
 
 // List implements [store.ChannelRepo].
@@ -265,8 +264,7 @@ func (r *channelRepo) List(ctx context.Context, f store.ChannelFilter) ([]domain
 		}
 	}
 	if len(f.Tags) > 0 {
-		conds = append(conds, `NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(?::jsonb) w
-		                        WHERE w.value NOT IN (SELECT value FROM jsonb_array_elements_text(c.tags::jsonb)))`)
+		conds = append(conds, `c.tags::jsonb @> ?::jsonb`)
 		args = append(args, tagsJSON(f.Tags))
 	}
 	query := `SELECT ` + channelCols + ` FROM channels c JOIN devices d ON d.id = c.device_id`
@@ -334,16 +332,21 @@ func equalSignal(a, b *domain.Signal) bool {
 // timestamp changed and the stored one is younger than Options.HealthRefresh,
 // it does not write.
 func (r *channelRepo) UpdateHealth(ctx context.Context, id domain.ID, h store.ChannelHealthUpdate) error {
-	refresh := r.h.s.opts.HealthRefresh
-	return r.h.write(ctx, func(q execer) error {
-		cur, err := getChannel(ctx, q, id)
-		if err != nil {
+	unchanged := func(cur domain.Channel) bool {
+		return cur.State == h.State && cur.StateReason == h.StateReason && cur.Operator == h.Operator &&
+			equalSignal(cur.Signal, h.Signal) && !cur.LastHealthAt.IsZero() &&
+			h.At.Sub(cur.LastHealthAt) < r.h.s.opts.HealthRefresh && !h.At.Before(cur.LastHealthAt)
+	}
+	if r.h.tx == nil {
+		cur, err := r.Get(ctx, id)
+		if err != nil || unchanged(cur) {
 			return err
 		}
-		if cur.State == h.State && cur.StateReason == h.StateReason && cur.Operator == h.Operator &&
-			equalSignal(cur.Signal, h.Signal) && !cur.LastHealthAt.IsZero() &&
-			h.At.Sub(cur.LastHealthAt) < refresh && !h.At.Before(cur.LastHealthAt) {
-			return nil
+	}
+	return r.h.write(ctx, func(q execer) error {
+		cur, err := getChannel(ctx, q, id, " FOR NO KEY UPDATE")
+		if err != nil || unchanged(cur) {
+			return err
 		}
 		rssi, rsrp, rsrq, sinr := signalArgs(h.Signal)
 		if _, err := q.ExecContext(ctx,
@@ -361,7 +364,7 @@ func (r *channelRepo) UpdateHealth(ctx context.Context, id domain.ID, h store.Ch
 func (r *channelRepo) Delete(ctx context.Context, id domain.ID) error {
 	return r.h.write(ctx, func(q execer) error {
 		var one int
-		err := q.QueryRowContext(ctx, `SELECT 1 FROM channels WHERE id = ?`, string(id)).Scan(&one)
+		err := q.QueryRowContext(ctx, `SELECT 1 FROM channels WHERE id = ? FOR UPDATE`, string(id)).Scan(&one)
 		if errors.Is(err, sql.ErrNoRows) {
 			return notFound("channel", id)
 		}

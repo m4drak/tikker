@@ -160,6 +160,14 @@ func intArg(p *int) any {
 	return int64(*p)
 }
 
+// nonNullBytes encodes an absent slice as an empty BYTEA value.
+func nonNullBytes(b []byte) []byte {
+	if b == nil {
+		return []byte{}
+	}
+	return b
+}
+
 // mapErr translates PostgreSQL constraint violations to domain errors.
 func mapErr(err error) error {
 	var pgErr *pgconn.PgError

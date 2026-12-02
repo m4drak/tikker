@@ -42,7 +42,7 @@ func CreateToken(ctx context.Context, cfg config.Config, log *slog.Logger, req T
 			return domain.APIToken{}, "", fmt.Errorf("database: %w", err)
 		}
 	}
-	st, err := openStore(ctx, cfg, nil)
+	st, err := openStore(ctx, cfg, nil, true)
 	if err != nil {
 		return domain.APIToken{}, "", fmt.Errorf("database: %w", err)
 	}

@@ -111,6 +111,10 @@ func countActiveAdmins(ctx context.Context, q execer) (int, error) {
 // admin yields domain.ErrConflict.
 func (r *userRepo) Update(ctx context.Context, u domain.User) error {
 	return r.h.write(ctx, func(q execer) error {
+		// Serialize changes that can remove an active admin, scoped to this users table.
+		if _, err := q.ExecContext(ctx, `SELECT pg_advisory_xact_lock(1953065837, 'users'::regclass::oid::int)`); err != nil {
+			return fmt.Errorf("postgres: lock admin invariant: %w", err)
+		}
 		var role string
 		var disabled int
 		err := q.QueryRowContext(ctx, `SELECT role, disabled FROM users WHERE id = ?`, string(u.ID)).Scan(&role, &disabled)
@@ -193,7 +197,7 @@ func (r *tokenRepo) Create(ctx context.Context, t domain.APIToken) error {
 	return r.h.write(ctx, func(q execer) error {
 		_, err := q.ExecContext(ctx,
 			`INSERT INTO api_tokens (`+tokenCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			string(t.ID), string(t.UserID), t.Name, t.Prefix, t.Hash, marshalJSON(scopes),
+			string(t.ID), string(t.UserID), t.Name, t.Prefix, nonNullBytes(t.Hash), marshalJSON(scopes),
 			toMS(t.ExpiresAt), toMS(t.LastUsedAt), toMS(t.CreatedAt))
 		if err != nil {
 			return fmt.Errorf("postgres: create token: %w", mapErr(err))
@@ -263,11 +267,24 @@ func (r *tokenRepo) Delete(ctx context.Context, id domain.ID) error {
 // TouchLastUsed implements [store.TokenRepo]. Writes are coalesced: the
 // stored value moves only when at is at least Options.TouchInterval later.
 func (r *tokenRepo) TouchLastUsed(ctx context.Context, id domain.ID, at time.Time) error {
-	interval := r.h.s.opts.TouchInterval
+	cutoff := toMS(at.Add(-r.h.s.opts.TouchInterval))
+	if r.h.tx == nil {
+		var lastUsed int64
+		err := r.h.r.QueryRowContext(ctx, `SELECT last_used_at FROM api_tokens WHERE id = $1`, string(id)).Scan(&lastUsed)
+		if errors.Is(err, sql.ErrNoRows) {
+			return notFound("token", id)
+		}
+		if err != nil {
+			return fmt.Errorf("postgres: check token touch: %w", err)
+		}
+		if lastUsed > cutoff {
+			return nil
+		}
+	}
 	return r.h.write(ctx, func(q execer) error {
 		res, err := q.ExecContext(ctx,
 			`UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND last_used_at <= ?`,
-			toMS(at), string(id), toMS(at.Add(-interval)))
+			toMS(at), string(id), cutoff)
 		if err != nil {
 			return fmt.Errorf("postgres: touch token: %w", err)
 		}

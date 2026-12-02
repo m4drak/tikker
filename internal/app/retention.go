@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"log/slog"
 	"time"
 )
 
@@ -18,7 +19,7 @@ func (a *App) runRetention(ctx context.Context) {
 		case ctx.Err() != nil:
 			return
 		case err != nil:
-			a.log.Error("retention failed", "err", err)
+			a.log.Error("retention failed", slog.Any("error", err))
 		case bodies > 0 || keys > 0:
 			a.log.Info("retention", "bodies_purged", bodies, "idempotency_purged", keys)
 		}
