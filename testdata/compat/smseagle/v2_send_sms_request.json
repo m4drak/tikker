@@ -3,9 +3,8 @@
     "+48500000101"
   ],
   "text": "Zabbix alert: host-01 unreachable",
-  "encoding": "standard",
-  "modem_no": 1,
+  "date": "202612021230",
+  "modem_no": "1",
   "priority": 0,
-  "validity": "1h",
-  "oid": "zabbix-event-10042"
+  "test": false
 }

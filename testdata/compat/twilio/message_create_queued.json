@@ -13,7 +13,7 @@
   "num_media": "0",
   "num_segments": "1",
   "price": null,
-  "price_unit": "USD",
+  "price_unit": null,
   "sid": "SM01950000000000000000000000000001",
   "status": "queued",
   "subresource_uris": {

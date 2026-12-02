@@ -6,7 +6,7 @@
     "timestamp": "20261202121000",
     "msgid": "431",
     "text": "ACK host-01",
-    "modem_no": "1",
+    "modemno": "1",
     "oid": "zabbix-event-10042",
     "apikey": "test-callback-key"
   }

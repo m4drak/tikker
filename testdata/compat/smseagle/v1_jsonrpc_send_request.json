@@ -4,7 +4,7 @@
     "access_token": "test-smseagle-token-do-not-use",
     "to": "+48500000101",
     "message": "Nagios alert: Service HTTP CRITICAL",
-    "modem_no": 1,
+    "modem_no": "1",
     "responsetype": "simple"
   }
 }
