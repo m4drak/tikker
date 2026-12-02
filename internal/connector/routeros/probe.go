@@ -35,7 +35,14 @@ func (c *Conn) Probe(ctx context.Context) (connector.DeviceProbe, error) {
 		c.log.Warn("device probe failed", slog.String("code", string(domain.CodeOf(err))), slog.Any("error", err))
 		return p, err
 	}
-	c.log.Info("device probe succeeded", slog.String("version", p.RouterOSVersion), slog.Int("lte_ports", len(p.Ports)))
+	lte := 0
+	for _, port := range p.Ports {
+		if port.Kind != connector.PortSerial {
+			lte++
+		}
+	}
+	c.log.Info("device probe succeeded", slog.String("version", p.RouterOSVersion),
+		slog.Int("lte_ports", lte), slog.Int("serial_ports", len(p.Ports)-lte))
 	return p, nil
 }
 
@@ -80,8 +87,14 @@ func (c *Conn) probe(ctx context.Context) (connector.DeviceProbe, error) {
 	}
 
 	// 3. SMS package and its settings are readable.
-	if _, err := c.do(ctx, call{op: opProbe, method: http.MethodGet, path: "/tool/sms"}); err != nil {
+	resp, err = c.do(ctx, call{op: opProbe, method: http.MethodGet, path: "/tool/sms"})
+	if err != nil {
 		return p, err
+	}
+	var sms smsSettings
+	var settings record
+	if decode(opProbe, "/tool/sms", resp, &settings) == nil {
+		sms = parseSMSSettings(settings)
 	}
 
 	// 4. LTE ports and their state.
@@ -101,6 +114,13 @@ func (c *Conn) probe(ctx context.Context) (connector.DeviceProbe, error) {
 		}
 		p.Ports = append(p.Ports, connector.PortInfo{Port: it.name, Kind: connector.PortLTE, Health: h})
 	}
+
+	// 5. Serial modem ports (ADR 0005), after the LTE ports.
+	serial, err := c.probeSerial(ctx, sms)
+	if err != nil {
+		return p, err
+	}
+	p.Ports = append(p.Ports, serial...)
 	return p, nil
 }
 

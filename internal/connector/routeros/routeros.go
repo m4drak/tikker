@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Package routeros implements the "routeros-rest" connector: tikker calls the
-// RouterOS 7 REST API (/rest/tool/sms/*, /rest/interface/lte,
-// /rest/system/*) of one MikroTik device (SPEC §3, PLAN T12).
+// RouterOS 7 REST API (/rest/tool/sms/*, /rest/interface/lte, /rest/port,
+// /rest/interface/ppp-client, /rest/system/*) of one MikroTik device (SPEC §3, PLAN T12).
 //
 // Register it explicitly (no init-time registration):
 //
@@ -13,7 +13,8 @@
 // Behaviour that has not been measured on real hardware yet (PLAN T00) is
 // marked "ASSUMPTION(T00):" and kept in few places: the error table in
 // errors.go, the constants below and the field names in health.go and
-// inbox.go. See README.md.
+// inbox.go. Serial USB modem ports (ADR 0005) add "ASSUMPTION(T68):" items,
+// collected in serial.go. See README.md.
 package routeros
 
 import (
@@ -99,6 +100,12 @@ type Options struct {
 	// DialTimeout and TLSHandshakeTimeout bound connection set-up.
 	DialTimeout         time.Duration
 	TLSHandshakeTimeout time.Duration
+	// SerialInfo enables "ppp-client info" in Health and Probe of serial
+	// modem ports (ADR 0005), filling operator, technology and RSSI. It
+	// sends AT commands on the ppp-client's info channel, which may disturb
+	// the modem (ASSUMPTION(T68)), so it is off by default; without it a
+	// serial port reports ChannelHealth.RegistrationUnknown.
+	SerialInfo bool
 
 	// rootCAs replaces the system roots in TLSVerify mode (tests only).
 	rootCAs *x509.CertPool
@@ -123,6 +130,7 @@ type Conn struct {
 	caps           connector.Capabilities
 	requestTimeout time.Duration
 	maxBody        int64
+	serialInfo     bool // Options.SerialInfo
 
 	portsMu sync.Mutex
 	ports   map[string]chan struct{} // send slots per modem port
@@ -167,18 +175,19 @@ func NewConn(_ context.Context, cfg connector.DeviceConfig, opts Options) (*Conn
 		return nil, fmt.Errorf("routeros device %s: invalid tls mode %q", cfg.DeviceID, mode)
 	}
 	c := &Conn{
-		deviceID: cfg.DeviceID,
-		base:     base,
-		user:     cfg.Username,
-		password: cfg.Password,
-		secure:   secure,
-		tlsMode:  mode,
-		log:      opts.Logger.With(slog.String("connector", string(domain.ConnectorRouterOSREST)), slog.String("device_id", cfg.DeviceID.String())),
-		clk:      opts.Clock,
-		loc:      opts.Location,
-		caps:     capabilities(opts.SendTimeout),
-		maxBody:  opts.MaxResponseBytes,
-		ports:    map[string]chan struct{}{},
+		deviceID:   cfg.DeviceID,
+		base:       base,
+		user:       cfg.Username,
+		password:   cfg.Password,
+		secure:     secure,
+		tlsMode:    mode,
+		log:        opts.Logger.With(slog.String("connector", string(domain.ConnectorRouterOSREST)), slog.String("device_id", cfg.DeviceID.String())),
+		clk:        opts.Clock,
+		loc:        opts.Location,
+		caps:       capabilities(opts.SendTimeout),
+		maxBody:    opts.MaxResponseBytes,
+		serialInfo: opts.SerialInfo,
+		ports:      map[string]chan struct{}{},
 	}
 	c.requestTimeout = opts.RequestTimeout
 	if cfg.Timeout > 0 {

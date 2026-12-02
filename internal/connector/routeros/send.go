@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -106,15 +107,23 @@ func (c *Conn) Send(ctx context.Context, ch connector.ChannelRef, msg connector.
 	defer func() { <-slot }()
 
 	start := time.Now()
-	// ASSUMPTION(T00): no "smsc", "channel" or "status-report-request"
-	// arguments; the router defaults apply.
+	// ASSUMPTION(T00): no "smsc" or "status-report-request" arguments; the
+	// router defaults apply.
+	body := map[string]string{
+		"port":         ch.Port,
+		"phone-number": msg.To,
+		"message":      msg.Body,
+	}
+	if ch.ModemChannel != nil {
+		// Serial modem channel (ADR 0005). Sent without checking the port
+		// first: a misconfiguration is reported by Health.
+		// ASSUMPTION(T68): REST takes the number as a string, like the
+		// other arguments.
+		body[smsChannel] = strconv.Itoa(*ch.ModemChannel)
+	}
 	resp, err := c.do(ctx, call{
 		op: opSend, method: http.MethodPost, path: "/tool/sms/send",
-		body: map[string]string{
-			"port":         ch.Port,
-			"phone-number": msg.To,
-			"message":      msg.Body,
-		},
+		body:     body,
 		timeout:  c.caps.SendTimeout,
 		mutating: true,
 	})

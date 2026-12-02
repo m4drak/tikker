@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 The tikker Authors
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-# Konektor `routeros-rest` (T12)
+# Konektor `routeros-rest` (T12, T63)
 
 Implementacja `connector.Connector` dla REST API RouterOS 7 (SPEC §3). Tylko biblioteka standardowa.
 Testy działają wyłącznie przeciw [fake RouterOS](../fake/README.md) (T13).
@@ -33,10 +33,49 @@ conn, err := reg.New(ctx, connector.DeviceConfigFromDevice(dev, password))
   Wpis, którego już nie ma („no such item”), liczy się jako usunięty. Identyfikatory są usuwane pojedynczo.
 - `FetchInbox` zwraca surowe `pdu`, surowy `timestamp` i `.id`; dekodowanie PDU i sklejanie części robią
   `internal/sms` i poller (T14/T16). Jeśli wpisy nie mają pola `port`, skrzynka należy do portu z `/tool sms`
-  (inne porty dostają pustą listę).
+  (inne porty dostają pustą listę). Kanał z `modem_channel` dostaje te wpisy tylko wtedy, gdy `/tool sms channel`
+  jest równy jego `modem_channel` (ADR 0005 pkt 5); liczba zapytań się nie zmienia (`inbox` + `/tool/sms`).
 - `Probe`: `/system/resource` (łączność, TLS, logowanie, wersja ≥ 7.16), `/system/routerboard` (opcjonalnie),
-  `/tool/sms` (pakiet i uprawnienia), `/interface/lte` + `monitor once` dla każdego portu. Po błędzie TLS konektor
-  osobno pobiera certyfikat (bez wysyłania danych), żeby UI mogło zaproponować odcisk do przypięcia.
+  `/tool/sms` (pakiet i uprawnienia), `/interface/lte` + `monitor once` dla każdego portu, potem porty szeregowe
+  (`/port`, `/interface/ppp-client`; patrz niżej). Po błędzie TLS konektor osobno pobiera certyfikat (bez wysyłania
+  danych), żeby UI mogło zaproponować odcisk do przypięcia.
+
+## Modemy szeregowe USB (T63, ADR 0005)
+
+Rodzaj portu rozpoznaje konektor: nazwa kanału (`Channel.port`) jest szukana najpierw w `/interface/lte`, potem
+w `/port`. Kod jest w [serial.go](serial.go).
+
+- **`Health` portu LTE** robi dokładnie te same zapytania co wcześniej (`/interface/lte` + `monitor`). Jeśli kanał ma
+  `modem_channel`, zwraca od razu błąd `Permanent` `ErrModemChannelOnLTE` (bez `monitor`).
+- **`Health` portu szeregowego**: `GET /port` (tylko gdy portu nie ma w `/interface/lte`), `GET /interface/ppp-client`
+  i – gdy kanał nie ma `modem_channel` – `GET /tool/sms` (kanał domyślny `channel`). Efektywny kanał SMS to
+  `modem_channel ?? /tool sms channel`.
+  - kanał poza `0..channels-1` (gdy `channels` jest znane) → `Permanent`, `ErrModemChannelRange`;
+  - kanał równy `data-channel` włączonego (`disabled=no`) `ppp-client` na tym porcie → `Permanent`,
+    `ErrModemChannelConflict` (sprawdzane także na porcie `inactive`, bo to błąd konfiguracji);
+  - w przeciwnym razie `ChannelHealth{Running: !inactive, RegistrationUnknown: true}`; stan `running` klienta PPP nie
+    wpływa na zdrowie (SMS działa bez sesji danych).
+  - Nieczytelne `/tool/sms` (poza `Auth`) pomija sprawdzenie konfliktu dla kanału domyślnego (ostrzeżenie w logu).
+    Brak menu `/port` (`no such command`) kończy się `ErrUnknownPort`, jak dawniej.
+- **`Options.SerialInfo`** (domyślnie `false`): `Health` i `Probe` wołają `POST /interface/ppp-client/info
+  {"numbers": "<ppp-client>", "once": true}`, gdy port jest aktywny, a włączony `ppp-client` ma `info-channel` różny od
+  kanału SMS. Wynik: `Operator`, `Technology`, `Signal.RSSI` (z `signal-strength`), `Registered` = niepusty operator,
+  `RegistrationUnknown=false`. Błąd `info` (poza `Auth` i anulowaniem `ctx`) nie psuje `Health`: ostrzeżenie w logu
+  i `RegistrationUnknown=true`. Opcja nie ma jeszcze zmiennej środowiskowej (aplikacja przekazuje
+  `app.Options.Connector`); włączenie jej w konfiguracji to decyzja po T68.
+- **`Send`** dodaje `"channel": "<n>"` do `/tool/sms/send` tylko przy `modem_channel != nil`, bez żadnych zapytań przed
+  wysyłką. Semafor wysyłek jest per port (wszystkie kanały modemu dzielą port). Błędy routera klasyfikuje ta sama
+  tabela `statusRules`: `failure: channel is busy` (kanał danych) i `modem is not responding` (port `inactive`)
+  pasują do reguły „busy/modem” → `Transient`; kanał spoza portu (`input does not match any value of channel`) jest
+  jak nieznany port: `Transient`, `unexpected_response`. Trwały błąd konfiguracji zgłasza `Health` (kanał `down`).
+- **`Probe`** dopisuje po portach LTE porty szeregowe (`PortInfo{Kind: PortSerial, Serial: ...}`): `Channels`,
+  `UsedBy`, `PPPClient`, `PPPDisabled`, `DataChannel`, `InfoChannel`, `SMSChannel` (gdy `/tool sms port` to ten port),
+  `SuggestedChannel` (najniższy kanał różny od kanałów danych i info włączonego `ppp-client`; `nil`, gdy brak wolnego
+  lub liczba kanałów nieznana). Błąd odczytu `/port` lub `/interface/ppp-client` inny niż `Auth` nie psuje testu
+  urządzenia (starszy RouterOS, brak uprawnień): porty szeregowe są pomijane lub opisane bez `ppp-client`.
+
+Liczby (`channels`, `data-channel`, `info-channel`, `channel`) są czytane łagodnie: napis lub liczba JSON; brak lub
+wartość nieczytelna → `nil`.
 
 ## Klasyfikacja błędów
 
@@ -62,6 +101,7 @@ dotrzeć do routera (uzyskano połączenie i zapis nie zawiódł); tylko wtedy b
 | inny 5xx | Transient | nie | – |
 | 3xx, inny 4xx (np. 400 nieznany port, 415), odpowiedź za duża lub nie-JSON | Transient | nie | `unexpected_response` |
 | `Probe`: wersja < 7.16 / nieczytelna | Permanent | nie | `unsupported_version` / `unexpected_response` |
+| `Health`: `modem_channel` dla portu LTE (`ErrModemChannelOnLTE`), kanał danych `ppp-client` (`ErrModemChannelConflict`), kanał poza portem (`ErrModemChannelRange`), nieznany port (`ErrUnknownPort`) | Permanent (bez dalszych zapytań) | nie | – |
 
 Odpowiedź 2xx na `send` oznacza przyjęcie, nawet jeśli treści odpowiedzi nie da się odczytać. Teksty błędów
 z routera są obcinane do 160 znaków, a ciągi cyfr maskowane (`logging.MaskPhone`). W logach nie ma treści SMS
@@ -77,8 +117,8 @@ Wszystkie są oznaczone w kodzie komentarzem `// ASSUMPTION(T00):`.
    (dokumentacja): brak rejestracji, zajęty modem, zły numer, zbyt długa treść, znaki spoza GSM-7, `no such command`,
    403 i 504.
 3. `Session closed` przy wysyłce: SMS może mimo to wyjść, więc błąd jest niejednoznaczny.
-4. Odpowiedź `send` to `[]` (konektor akceptuje dowolne 2xx); brak argumentów `smsc`, `channel`,
-   `status-report-request`.
+4. Odpowiedź `send` to `[]` (konektor akceptuje dowolne 2xx); brak argumentów `smsc` i `status-report-request`
+   (`channel` tylko dla modemów szeregowych, patrz T68).
 5. Usuwanie: DELETE zwraca 204, nieznany `.id` daje 404/400 „no such item”; brak obsługi ścieżki rozpoznajemy po
    405/501, 404 bez „no such item” lub 400 „no such command”.
 6. Skrzynka: kolejność „najstarsze pierwsze”, brak pola `port` (wtedy port z `/tool sms`), format `timestamp`
@@ -89,6 +129,22 @@ Wszystkie są oznaczone w kodzie komentarzem `// ASSUMPTION(T00):`.
 8. Minimalna wersja RouterOS 7.16 (`MinVersion`).
 9. RouterOS kolejkuje żądania jednego użytkownika, więc `Health` lub `FetchInbox` w trakcie wysyłki może czekać
    do jej końca (15 s timeoutu). Health checker (T17) powinien to tolerować (histereza).
+
+## Założenia `ASSUMPTION(T68)` (modemy szeregowe)
+
+Oznaczone w kodzie komentarzem `ASSUMPTION(T68)` (głównie stałe w [serial.go](serial.go)).
+
+1. Ścieżki REST `/port`, `/interface/ppp-client`, `/interface/ppp-client/info`.
+2. Pola `/port`: `name`, `channels`, `used-by`, `inactive` (`inactive=true` = brak urządzenia USB).
+3. Pola `/interface/ppp-client`: `name`, `port`, `data-channel`, `info-channel`, `disabled`, `running`.
+4. `ppp-client info`: argumenty `numbers` + `"once": true` (bez `once` strumień do limitu 60 s), pola
+   `current-operator`, `access-technology`, `signal-strength` (RSSI, np. `-73dBm`); wpływ na sesję PPP nieznany,
+   dlatego za opcją `SerialInfo`.
+5. `/tool sms` ma pole `channel` (kanał domyślny wysyłki i kanał odbioru), a `/tool/sms/send` przyjmuje `channel`
+   jako napis.
+6. Wysyłka na kanale danych aktywnego `ppp-client` kończy się błędem zawierającym „busy” (wg fake'a 400
+   `failure: channel is busy`), a na kanale spoza portu – 400 `input does not match any value of channel`.
+7. Wpisy skrzynki nie mają pola kanału; skrzynka należy do `/tool sms port` + `channel`.
 
 ## Do sprawdzenia po pomiarach T00
 
