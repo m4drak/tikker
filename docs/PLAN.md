@@ -353,3 +353,62 @@ Rozkład: Opus 6, Sonnet 13, Haiku 9. Przeglądy krzyżowe są dodatkowe (§1.2)
 4. PostgreSQL jako alternatywny store – Sonnet / ChatGPT (flagowy).
 5. Bramka e-mail↔SMS, CLI – Sonnet / Gemini Pro. **Zrobione (2026-11-24):** CLI `tikker sms send|get|list|cancel|inbox` (PR #15, `internal/client`, sekcja 11 przewodnika) oraz bramka e-mail↔SMS (PR #17, ADR 0004): serwer SMTP submission `internal/mailgw` (AUTH tokenem API z `sms:send`, TLS poza loopbackiem, bez przekazywania, `Message-ID` jako klucz idempotencji, limity sesji i połączeń) oraz powiadomienia e-mail o SMS-ach przychodzących `internal/mailnotify` (trwała kolejka `mail_outbox`, ponowienia do `max_age`, limit na godzinę). Obie funkcje domyślnie wyłączone; `docs/email-gateway.md`, model zagrożeń §3a.
 6. Raporty doręczenia (jeśli RouterOS/modem udostępni) – Opus / ChatGPT (flagowy).
+7. Warstwy zgodności API: Twilio, SMSEagle (v1 i v2), rozszerzenia SMTP→SMS. **Stan (2026-12-02):** zaplanowane, szczegóły w §6.
+
+## 6. Warstwy zgodności API (Twilio, SMSEagle, SMTP→SMS)
+
+Cel: istniejące integracje pisane pod Twilio albo SMSEagle (SDK, Zabbix, Nagios, PRTG, Home Assistant) wysyłają
+i odbierają SMS-y przez tikkera po zmianie samego adresu i danych logowania. Każda warstwa to cienki adapter protokołu
+nad `sending.Service` (ta sama walidacja, kolejka, kanały, limity, audyt z `source=twilio|smseagle`). Wszystkie warstwy
+są domyślnie wyłączone. `api/openapi.yaml` pozostaje bez zmian poza polem `format` webhooków (C04). Kontrakty zgodności
+trafiają do `api/compat/`. SMTP→SMS już istnieje (ADR 0004, `internal/mailgw`), więc tu planujemy tylko rozszerzenia.
+
+### 6.1 Decyzje właściciela (2026-12-02), wejście do ADR 0005
+
+1. **Account SID w Twilio:** deterministyczny `AC` + 32 znaki hex, liczony z ID tokenu i pokazywany w panelu.
+   Hasło w HTTP Basic to token API `tkr_…` (zakres `sms:send`/`sms:read`). SID w ścieżce musi pasować do tokenu.
+   Message SID = `SM` + ULID wiadomości w hex (odwracalne, bez tabeli).
+2. **Podpis `X-Twilio-Signature`:** osobny sekret podpisu (zaszyfrowany przez `internal/secrets`), bo tikker
+   przechowuje tylko hash tokenu. Użytkownik wpisuje ten sekret w walidatorze po swojej stronie.
+3. **Ścieżki:** każda warstwa ma prefiks `/compat/twilio/2010-04-01/…` i `/compat/smseagle/{api/v2,http_api,jsonrpc}/…`,
+   a dodatkowo aliasy w korzeniu (`/2010-04-01/`, `/api/v2/`, `/http_api/`, `/jsonrpc/`) dla klientów, w których
+   zmienia się tylko host. Aliasy można wyłączyć (`compat.<api>.root_paths`; wartość domyślną ustala ADR).
+4. **SMSEagle:** zarówno API v1 (`/http_api/*`, `/jsonrpc/sms`), jak i v2 (`/api/v2/messages/*`). Dane logowania
+   v1 w query string wymagają redakcji w logach i flagi `allow_query_credentials`.
+5. **Poza zakresem:** MMS, Messaging Services, status `delivered` (zależy od raportów doręczenia, §5 #6),
+   konta podrzędne, auto-odpowiedzi TwiML.
+
+### 6.2 Zadania
+
+| ID | Zadanie | Model | Zależy od | Wynik |
+|---|---|---|---|---|
+| C00 | Research specyfikacji Twilio Messages API (pola, kody błędów, daty RFC 2822, stronicowanie, `StatusCallback`, podpis, webhook przychodzący) oraz SMSEagle v1/v2 | Sonnet | – | `docs/research/compat-apis.md`, fikstury `testdata/compat/`; niepewne punkty jako [WERYFIKACJA] |
+| C01 | ADR 0005 i kontrakty `api/compat/twilio.yaml`, `api/compat/smseagle-v2.yaml` | Opus + człowiek | C00 | decyzje z §6.1, mapowanie statusów i błędów |
+| C02 | Szkielet `internal/compat`: konfiguracja `compat.*` i walidacja, montowanie prefiksów i aliasów przed panelem, adaptery auth (Basic, nagłówek, query), audyt, wspólny limit na token, metryka `tikker_compat_requests_total` | Sonnet | C01 | handlery `501` w docelowych ścieżkach |
+| C03 | Store: numeryczne ID wiadomości dla SMSEagle, tabela `compat_callbacks` z dzierżawami (wzorzec `mail_outbox`) | Opus | C01 | migracja, testy `storetest` |
+| C04 | Kontrakt: pole `format` (`tikker`/`twilio`/`smseagle`) w `/webhooks` | Opus + człowiek | C01 | osobny PR L3 |
+| C10 | Twilio: `POST/GET …/Messages.json`, `GET/DELETE …/Messages/{Sid}.json` (DELETE = anulowanie w kolejce), filtry i stronicowanie, błędy w formacie Twilio, `From` → kanał | Sonnet | C02 | `internal/compat/twilio` |
+| C11 | Twilio `StatusCallback`: at-least-once z dzierżawą i backoffem, ochrona SSRF jak w webhookach, HMAC-SHA1 | Opus | C03, C10 | testy z wektorami Twilio |
+| C12 | SMS przychodzące w formacie Twilio (webhook `format: twilio`, podpis) | Sonnet | C04, C10 | `internal/webhook` |
+| C13 | Testy z SDK twilio-python i twilio-node (`make compat-test`, opcjonalny job CI; SDK poza `go.mod`) | Haiku | C10, C11 | skrypty, przykłady |
+| C20 | SMSEagle v2: wysyłka, status, skrzynka odbiorcza, nagłówek `access-token`, `modem_no` → kanał | Sonnet | C02, C03 | `internal/compat/smseagle` |
+| C21 | SMSEagle v1: `/http_api/*` (GET/POST, `responsetype` text/xml/json), `/jsonrpc/sms`, redakcja danych logowania z query | Sonnet, przegląd Opus | C20 | handlery v1 |
+| C22 | SMS przychodzące w formacie SMSEagle (webhook `format: smseagle`) | Sonnet | C04, C20 | `internal/webhook` |
+| C23 | Testy z integracjami Zabbix, Nagios i PRTG pisanymi pod SMSEagle | Haiku | C21 | skrypty, przykłady |
+| C30 | Analiza luk `mailgw` względem konwencji e-mail→SMS (`numer+tag@domena`, odbiorca w temacie, wiele domen, `modem_no`) | Sonnet | C00 | rekomendacja; zakres wybiera właściciel |
+| C31 | Implementacja wybranych rozszerzeń SMTP→SMS i aktualizacja `docs/email-gateway.md` | Sonnet, przegląd Opus | C30 | kod, testy |
+| C40 | Panel: dane Twilio (SID, URL, sekret podpisu) i SMSEagle (URL-e v1/v2) przy tokenie | Sonnet | C10, C20 | `internal/web` |
+| C41 | Dokumentacja `docs/compat-twilio.md`, `docs/compat-smseagle.md`, przewodnik PL i EN | Haiku | C13, C23 | dokumenty |
+| C42 | Model zagrożeń §3b i przegląd bezpieczeństwa całej warstwy | Opus + przegląd krzyżowy + człowiek | wszystkie | `docs/security/threat-model.md`, findings |
+
+```
+C00 ─► C01 ─┬─► C02 ─┬─► C10 ─► C11 ─► C13 ─┐
+            │        │     └──► C12 (po C04) │
+            ├─► C03 ─┤                       ├─► C40, C41 ─► C42
+            ├─► C04  └─► C20 ─► C21 ─► C23 ──┘
+            │              └──► C22 (po C04)
+C00 ─► C30 ─► C31
+```
+
+Rozkład: Opus 5 (C01, C03, C04, C11, C42) oraz przeglądy C21 i C31, Sonnet 10, Haiku 3. Po C02 i C03 równolegle
+mogą pracować do 4 agentów, każdy w osobnym worktree. Jeden PR = jedno zadanie (§1.2).
