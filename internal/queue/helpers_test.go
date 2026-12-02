@@ -115,11 +115,12 @@ func (tr *tracker) sleeps(id domain.ID) int {
 // Stub connector
 
 type stubCall struct {
-	ChannelID domain.ID
-	Port      string
-	MessageID domain.ID
-	To        string
-	At        time.Time
+	ChannelID    domain.ID
+	Port         string
+	ModemChannel *int
+	MessageID    domain.ID
+	To           string
+	At           time.Time
 }
 
 // stubConn is a scripted connector.Connector.
@@ -146,7 +147,8 @@ func newStub(clk clock.Clock, fn func(ctx context.Context, n int, c stubCall) (c
 func (s *stubConn) Capabilities() connector.Capabilities { return s.caps }
 
 func (s *stubConn) Send(ctx context.Context, ch connector.ChannelRef, msg connector.OutboundSMS) (connector.SendResult, error) {
-	c := stubCall{ChannelID: ch.ChannelID, Port: ch.Port, MessageID: msg.MessageID, To: msg.To, At: s.clk.Now()}
+	c := stubCall{ChannelID: ch.ChannelID, Port: ch.Port, ModemChannel: ch.ModemChannel,
+		MessageID: msg.MessageID, To: msg.To, At: s.clk.Now()}
 	s.mu.Lock()
 	s.calls = append(s.calls, c)
 	n := len(s.calls)

@@ -68,6 +68,7 @@ type stubConn struct {
 	healthCalls int
 	probeCalls  int
 	cur, maxCur int
+	refs        []connector.ChannelRef // every ref Health was called with
 }
 
 func newStub(hfn func(ctx context.Context, n int) (connector.ChannelHealth, error)) *stubConn {
@@ -105,10 +106,11 @@ func (s *stubConn) FetchInbox(context.Context, connector.ChannelRef) ([]connecto
 
 func (s *stubConn) DeleteInbox(context.Context, connector.ChannelRef, []string) error { return nil }
 
-func (s *stubConn) Health(ctx context.Context, _ connector.ChannelRef) (connector.ChannelHealth, error) {
+func (s *stubConn) Health(ctx context.Context, ch connector.ChannelRef) (connector.ChannelHealth, error) {
 	s.mu.Lock()
 	s.healthCalls++
 	n := s.healthCalls
+	s.refs = append(s.refs, ch)
 	s.cur++
 	s.maxCur = max(s.maxCur, s.cur)
 	fn := s.hfn
@@ -147,6 +149,12 @@ func (s *stubConn) calls() (health, probe int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.healthCalls, s.probeCalls
+}
+
+func (s *stubConn) gotRefs() []connector.ChannelRef {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]connector.ChannelRef(nil), s.refs...)
 }
 
 func (s *stubConn) maxConcurrent() int {

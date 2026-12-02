@@ -27,7 +27,9 @@
 //
 // # States
 //
-//   - ok: the interface runs and the modem is registered in a network.
+//   - ok: the interface runs and the modem is registered in a network. Ports
+//     that cannot report registration (serial USB modems, ADR 0005) are ok
+//     when they run.
 //   - degraded: the device rejected our credentials (Auth error from a
 //     health check, a send or an inbox poll). Applied at once, without
 //     hysteresis. The channel returns to ok only after a successful Health
