@@ -16,7 +16,6 @@ import (
 	"github.com/m4drak/tikker/internal/auth"
 	"github.com/m4drak/tikker/internal/config"
 	"github.com/m4drak/tikker/internal/domain"
-	"github.com/m4drak/tikker/internal/store/sqlite"
 )
 
 // TokenRequest describes an API token created from the command line
@@ -30,20 +29,22 @@ type TokenRequest struct {
 	TTL time.Duration
 }
 
-// CreateToken opens the database in cfg.DataDir and creates an API token for
+// CreateToken opens the configured database and creates an API token for
 // an existing user. It returns the full token, which is shown only once.
-// It works while the server is running (SQLite WAL).
+// It works while the server is running.
 func CreateToken(ctx context.Context, cfg config.Config, log *slog.Logger, req TokenRequest) (domain.APIToken, string, error) {
-	dbPath := filepath.Join(cfg.DataDir, DatabaseFile)
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return domain.APIToken{}, "", fmt.Errorf("no database at %s: start `tikker serve` first", dbPath)
+	if cfg.DBDriver == "" || cfg.DBDriver == "sqlite" {
+		dbPath := filepath.Join(cfg.DataDir, DatabaseFile)
+		if _, err := os.Stat(dbPath); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return domain.APIToken{}, "", fmt.Errorf("no database at %s: start `tikker serve` first", dbPath)
+			}
+			return domain.APIToken{}, "", fmt.Errorf("database: %w", err)
 		}
-		return domain.APIToken{}, "", fmt.Errorf("database: %w", err)
 	}
-	st, err := sqlite.Open(ctx, sqlite.Options{Path: dbPath, Synchronous: cfg.SQLiteSynchronous})
+	st, err := openStore(ctx, cfg, nil)
 	if err != nil {
-		return domain.APIToken{}, "", fmt.Errorf("database %s: %w", dbPath, err)
+		return domain.APIToken{}, "", fmt.Errorf("database: %w", err)
 	}
 	defer func() { _ = st.Close() }()
 

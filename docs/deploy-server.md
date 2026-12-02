@@ -81,6 +81,32 @@ docker compose ps                     # kolumna "healthy"
 
 Token API utwórz w panelu (przy `DynamicUser` nie ma stałego konta systemowego, z którego dałoby się uruchomić `tikker token create`).
 
+### Baza PostgreSQL
+
+Domyślną bazą jest SQLite. Aby korzystać z PostgreSQL, utwórz bazę i nadaj
+użytkownikowi tikkera uprawnienia do tworzenia tabel i indeksów w wybranym
+schemacie. Ustaw poniższe zmienne w pliku środowiska usługi.
+
+```sh
+TIKKER_DB_DRIVER=postgres
+TIKKER_DB_DSN=postgres://tikker:<hasło>@db.example.com:5432/tikker?sslmode=verify-full
+```
+
+W Docker Compose przekaż te zmienne do sekcji `environment` usługi
+`tikker`. Tikkera można też skonfigurować polami `db_driver` i `db_dsn` w
+`config.yaml`. Traktuj DSN jak hasło. Przy starcie tikker sam stosuje migracje.
+Zmiana sterownika nie przenosi istniejących danych SQLite. Katalog danych
+nadal przechowuje m.in. plik `secret.key`, jeśli aplikacja korzysta z klucza
+z pliku. Zachowaj go razem z kopią bazy.
+
+Testy kontraktowe wymagają działającego PostgreSQL oraz użytkownika
+z prawem do tworzenia i usuwania tymczasowych schematów w bazie testowej.
+Ustaw `TIKKER_TEST_PG_DSN` na DSN tej bazy i uruchom poniższe polecenie.
+
+```sh
+go test -race -count=1 ./internal/store/pg -run '^TestContract$'
+```
+
 ## 4. Dodanie routera w tikkerze
 
 W panelu (urządzenia) lub przez `POST /api/v1/devices`:

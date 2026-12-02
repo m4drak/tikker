@@ -33,6 +33,8 @@ const (
 	envRetention         = "TIKKER_RETENTION"
 	envLogLevel          = "TIKKER_LOG_LEVEL"
 	envLogFormat         = "TIKKER_LOG_FORMAT"
+	envDBDriver          = "TIKKER_DB_DRIVER"
+	envDBDSN             = "TIKKER_DB_DSN"
 	envSQLiteSynchronous = "TIKKER_SQLITE_SYNCHRONOUS"
 	envRetryMaxAttempts  = "TIKKER_RETRY_MAX_ATTEMPTS"
 	envRetryBase         = "TIKKER_RETRY_BASE"
@@ -261,6 +263,8 @@ func applyEnv(cfg *Config, lookup LookupFunc) error {
 	duration(envRetention, &cfg.Retention)
 	str(envLogLevel, &cfg.LogLevel)
 	str(envLogFormat, &cfg.LogFormat)
+	str(envDBDriver, &cfg.DBDriver)
+	secret(envDBDSN, &cfg.DBDSN)
 	str(envSQLiteSynchronous, &cfg.SQLiteSynchronous)
 	integer(envRetryMaxAttempts, &cfg.Retry.MaxAttempts)
 	duration(envRetryBase, &cfg.Retry.Base)
@@ -327,6 +331,10 @@ func normalize(cfg *Config) {
 	cfg.LongMessageStrategy = LongMessageStrategy(strings.ToLower(strings.TrimSpace(string(cfg.LongMessageStrategy))))
 	cfg.LogLevel = strings.ToLower(strings.TrimSpace(cfg.LogLevel))
 	cfg.LogFormat = strings.ToLower(strings.TrimSpace(cfg.LogFormat))
+	cfg.DBDriver = strings.ToLower(strings.TrimSpace(cfg.DBDriver))
+	if cfg.DBDriver == "" {
+		cfg.DBDriver = "sqlite"
+	}
 	cfg.SQLiteSynchronous = strings.ToUpper(strings.TrimSpace(cfg.SQLiteSynchronous))
 	cfg.TrustedProxies = trimList(cfg.TrustedProxies)
 	cfg.TrustedOrigins = trimList(cfg.TrustedOrigins)

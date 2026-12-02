@@ -56,6 +56,8 @@ var (
 	sRetention           = setting{"retention", envRetention}
 	sLogLevel            = setting{"log_level", envLogLevel}
 	sLogFormat           = setting{"log_format", envLogFormat}
+	sDBDriver            = setting{"db_driver", envDBDriver}
+	sDBDSN               = setting{"db_dsn", envDBDSN}
 	sSQLiteSynchronous   = setting{"sqlite_synchronous", envSQLiteSynchronous}
 	sRetryMaxAttempts    = setting{"retry.max_attempts", envRetryMaxAttempts}
 	sRetryBase           = setting{"retry.base", envRetryBase}
@@ -157,8 +159,17 @@ func Validate(c Config) error {
 	default:
 		add(sLogFormat.errorf("must be json or text, got %q", c.LogFormat))
 	}
-	if !sqliteSynchronousModes[c.SQLiteSynchronous] {
-		add(sSQLiteSynchronous.errorf("must be OFF, NORMAL, FULL or EXTRA, got %q", c.SQLiteSynchronous))
+	switch c.DBDriver {
+	case "", "sqlite":
+		if !sqliteSynchronousModes[c.SQLiteSynchronous] {
+			add(sSQLiteSynchronous.errorf("must be OFF, NORMAL, FULL or EXTRA, got %q", c.SQLiteSynchronous))
+		}
+	case "postgres":
+		if strings.TrimSpace(string(c.DBDSN)) == "" {
+			add(sDBDSN.errorf("is required for postgres"))
+		}
+	default:
+		add(sDBDriver.errorf("must be sqlite or postgres"))
 	}
 
 	add(validateRetry(c.Retry))
