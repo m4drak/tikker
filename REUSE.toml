@@ -65,3 +65,9 @@ SPDX-License-Identifier = "MIT"
 path = ["docs/screenshots/*.png"]
 SPDX-FileCopyrightText = "2026 The tikker Authors"
 SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# Compatibility API test fixtures (JSON/XML/text cannot carry SPDX headers cleanly).
+[[annotations]]
+path = ["testdata/compat/**"]
+SPDX-FileCopyrightText = "2026 The tikker Authors"
+SPDX-License-Identifier = "GPL-3.0-or-later"

@@ -1,0 +1,13 @@
+{
+  "method": "POST",
+  "content_type": "application/x-www-form-urlencoded",
+  "params": {
+    "sender": "+48500000101",
+    "timestamp": "20261202121000",
+    "msgid": "431",
+    "text": "ACK host-01",
+    "modem_no": "1",
+    "oid": "zabbix-event-10042",
+    "apikey": "test-callback-key"
+  }
+}

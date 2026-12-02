@@ -1,0 +1,6 @@
+{
+  "code": 20404,
+  "message": "The requested resource /2010-04-01/Accounts/AC00000000000000000000000000000001/Messages/SM00000000000000000000000000000000.json was not found",
+  "more_info": "https://www.twilio.com/docs/errors/20404",
+  "status": 404
+}

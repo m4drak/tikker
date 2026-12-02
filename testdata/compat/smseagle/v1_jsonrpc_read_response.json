@@ -1,0 +1,14 @@
+{
+  "result": [
+    {
+      "ID": "456",
+      "SenderID": "smseagle1",
+      "DestinationNumber": "+48500000101",
+      "TextDecoded": "Nagios alert: Service HTTP CRITICAL",
+      "Status": "SendingOKNoReport",
+      "InsertIntoDB": "2026-12-02 12:00:00",
+      "SendingDateTime": "2026-12-02 12:00:03",
+      "DeliveryDateTime": null
+    }
+  ]
+}

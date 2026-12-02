@@ -481,7 +481,7 @@ trafiają do `api/compat/`. SMTP→SMS już istnieje (ADR 0004, `internal/mailgw
 
 | ID | Zadanie | Model | Zależy od | Wynik |
 |---|---|---|---|---|
-| C00 | Research specyfikacji Twilio Messages API (pola, kody błędów, daty RFC 2822, stronicowanie, `StatusCallback`, podpis, webhook przychodzący) oraz SMSEagle v1/v2 | Sonnet | – | `docs/research/compat-apis.md`, fikstury `testdata/compat/`; niepewne punkty jako [WERYFIKACJA] |
+| C00 | Research specyfikacji Twilio Messages API (pola, kody błędów, daty RFC 2822, stronicowanie, `StatusCallback`, podpis, webhook przychodzący) oraz SMSEagle v1/v2 | Sonnet | – | `docs/research/compat-apis.md`, fikstury `testdata/compat/`; niepewne punkty jako [WERYFIKACJA]. **Stan (2026-12-02):** zrobione (Gemini Pro): raport w `docs/research/compat-apis.md` + 25 fikstur w `testdata/compat/{twilio,smseagle}/` (zweryfikowane wektory HMAC-SHA1). Kluczowe odkrycie: oficjalne SMSEagle API v2 używa `POST /api/v2/messages/sms` i `GET /api/v2/messages/{folder}`, nie `/send_sms`/`/get_message` (otwarte 21 punktów `[WERYFIKACJA]` W-TW-01..09 i W-SE-01..12 do weryfikacji na OpenAPI/SDK przed C01/C13/C23) |
 | C01 | ADR 0006 i kontrakty `api/compat/twilio.yaml`, `api/compat/smseagle-v2.yaml` | Opus + człowiek | C00 | decyzje z §7.1, mapowanie statusów i błędów |
 | C02 | Szkielet `internal/compat`: konfiguracja `compat.*` i walidacja, montowanie prefiksów i aliasów przed panelem, adaptery auth (Basic, nagłówek, query), audyt, wspólny limit na token, metryka `tikker_compat_requests_total` | Sonnet | C01 | handlery `501` w docelowych ścieżkach |
 | C03 | Store: numeryczne ID wiadomości dla SMSEagle, tabela `compat_callbacks` z dzierżawami (wzorzec `mail_outbox`) | Opus | C01 | migracja, testy `storetest` |

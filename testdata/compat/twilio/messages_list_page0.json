@@ -1,0 +1,60 @@
+{
+  "end": 1,
+  "first_page_uri": "/2010-04-01/Accounts/AC00000000000000000000000000000001/Messages.json?PageSize=2&Page=0",
+  "messages": [
+    {
+      "account_sid": "AC00000000000000000000000000000001",
+      "api_version": "2010-04-01",
+      "body": "Status report OK",
+      "date_created": "Wed, 02 Dec 2026 12:10:00 +0000",
+      "date_sent": "Wed, 02 Dec 2026 12:10:00 +0000",
+      "date_updated": "Wed, 02 Dec 2026 12:10:00 +0000",
+      "direction": "inbound",
+      "error_code": null,
+      "error_message": null,
+      "from": "+48500000101",
+      "messaging_service_sid": null,
+      "num_media": "0",
+      "num_segments": "1",
+      "price": null,
+      "price_unit": "USD",
+      "sid": "SM01950000000000000000000000000002",
+      "status": "received",
+      "subresource_uris": {
+        "media": "/2010-04-01/Accounts/AC00000000000000000000000000000001/Messages/SM01950000000000000000000000000002/Media.json"
+      },
+      "to": "+48500000200",
+      "uri": "/2010-04-01/Accounts/AC00000000000000000000000000000001/Messages/SM01950000000000000000000000000002.json"
+    },
+    {
+      "account_sid": "AC00000000000000000000000000000001",
+      "api_version": "2010-04-01",
+      "body": "Alert: CPU usage exceeded 90% on host-01.",
+      "date_created": "Wed, 02 Dec 2026 12:00:00 +0000",
+      "date_sent": "Wed, 02 Dec 2026 12:00:02 +0000",
+      "date_updated": "Wed, 02 Dec 2026 12:00:02 +0000",
+      "direction": "outbound-api",
+      "error_code": null,
+      "error_message": null,
+      "from": "+48500000200",
+      "messaging_service_sid": null,
+      "num_media": "0",
+      "num_segments": "1",
+      "price": null,
+      "price_unit": "USD",
+      "sid": "SM01950000000000000000000000000001",
+      "status": "sent",
+      "subresource_uris": {
+        "media": "/2010-04-01/Accounts/AC00000000000000000000000000000001/Messages/SM01950000000000000000000000000001/Media.json"
+      },
+      "to": "+48500000101",
+      "uri": "/2010-04-01/Accounts/AC00000000000000000000000000000001/Messages/SM01950000000000000000000000000001.json"
+    }
+  ],
+  "next_page_uri": "/2010-04-01/Accounts/AC00000000000000000000000000000001/Messages.json?PageSize=2&Page=1&PageToken=PASM01950000000000000000000000000001",
+  "page": 0,
+  "page_size": 2,
+  "previous_page_uri": null,
+  "start": 0,
+  "uri": "/2010-04-01/Accounts/AC00000000000000000000000000000001/Messages.json?PageSize=2&Page=0"
+}

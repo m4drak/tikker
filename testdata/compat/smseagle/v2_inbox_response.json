@@ -1,0 +1,23 @@
+[
+  {
+    "ID": 23,
+    "UpdatedInDB": "2026-12-02 12:10:01",
+    "ReceivingDateTime": "2026-12-02 12:10:00",
+    "SendingDateTime": null,
+    "SenderNumber": "+48500000101",
+    "Text": "004F0064007000200031",
+    "TextDecoded": "Odp 1",
+    "Coding": "Default_No_Compression",
+    "UDH": "",
+    "SMSCNumber": "+48500000999",
+    "Class": "-1",
+    "RecipientID": "smseagle1",
+    "Processed": "t",
+    "id_folder": 1,
+    "folder": "inbox",
+    "status": "read",
+    "readed": true,
+    "last_reply": "",
+    "oid": "zabbix-event-10042"
+  }
+]

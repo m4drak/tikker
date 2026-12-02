@@ -1,0 +1,20 @@
+{
+  "auth_token": "test-twilio-signing-secret",
+  "url": "https://hooks.example.com/twilio/inbound",
+  "method": "POST",
+  "content_type": "application/x-www-form-urlencoded",
+  "params": {
+    "AccountSid": "AC00000000000000000000000000000001",
+    "ApiVersion": "2010-04-01",
+    "Body": "Status report OK",
+    "From": "+48500000101",
+    "MessageSid": "SM01950000000000000000000000000002",
+    "NumMedia": "0",
+    "NumSegments": "1",
+    "SmsMessageSid": "SM01950000000000000000000000000002",
+    "SmsSid": "SM01950000000000000000000000000002",
+    "SmsStatus": "received",
+    "To": "+48500000200"
+  },
+  "x_twilio_signature": "pmBuiyTj/AG0S50rKRqwwrOvDKo="
+}
