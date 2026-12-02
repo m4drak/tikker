@@ -67,6 +67,9 @@ type Options struct {
 	// InboxPortField adds a "port" field to inbox entries.
 	// ASSUMPTION(T00): real entries probably carry no port field.
 	InboxPortField bool
+	// Serial are USB serial modem ports (/port, with an optional
+	// ppp-client each) present from the start and after Reset.
+	Serial []SerialState
 	// SMSC is the service-centre number put into built PDUs
 	// (default "+48000000001").
 	SMSC string
@@ -82,7 +85,11 @@ type Policies struct {
 
 // Settings mirror /tool sms (GET /rest/tool/sms).
 type Settings struct {
-	Port                   string
+	// Port is the receive port: an LTE interface or a serial port.
+	Port string
+	// Channel is the receive channel (serial ports) and the default send
+	// channel.
+	Channel                int
 	ReceiveEnabled         bool
 	AutoErase              bool
 	RemoveSentSMSAfterSend bool
@@ -103,6 +110,7 @@ type Server struct {
 	settings       Settings
 	policies       Policies
 	lte            map[string]*LTEState
+	serial         []*SerialState
 	inbox          []InboxEntry
 	nextInboxID    int
 	nextRef        uint16
@@ -155,6 +163,9 @@ func New(opts Options) *Server {
 		s.portSem[p] = make(chan struct{}, 1)
 	}
 	s.mu.Lock()
+	for _, st := range opts.Serial {
+		s.portSem[st.Name] = make(chan struct{}, 1)
+	}
 	s.resetLocked()
 	s.mu.Unlock()
 	return s
@@ -175,6 +186,11 @@ func (s *Server) resetLocked() {
 	s.lte = map[string]*LTEState{}
 	for _, p := range o.Ports {
 		s.lte[p] = defaultLTE()
+	}
+	s.serial = nil
+	for _, st := range o.Serial {
+		// Options were validated by New.
+		_ = s.addSerialLocked(st)
 	}
 	s.inbox = nil
 	s.nextInboxID = 1

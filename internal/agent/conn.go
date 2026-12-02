@@ -72,6 +72,9 @@ func (c *Conn) portSlot(port string) chan struct{} {
 // message the agent cannot send fails permanently without being queued.
 func (c *Conn) validate(ch connector.ChannelRef, msg connector.OutboundSMS) ([]SubmitPDU, error) {
 	perm := func(err error) error { return domain.Permanent(opSend, err) }
+	if ch.ModemChannel != nil {
+		return nil, perm(ErrModemChannelUnsupported)
+	}
 	if ch.Port == "" {
 		return nil, perm(fmt.Errorf("%w: channel has no port", ErrInvalidMessage))
 	}
@@ -233,6 +236,9 @@ func (c *Conn) outcome(log *slog.Logger, o outcome) (connector.SendResult, error
 // FetchInbox implements connector.Connector: the SMS the agent pushed for
 // ch.Port and tikker has not deleted yet, in arrival order.
 func (c *Conn) FetchInbox(_ context.Context, ch connector.ChannelRef) ([]connector.InboundSMS, error) {
+	if ch.ModemChannel != nil {
+		return nil, domain.Permanent(opFetchInbox, ErrModemChannelUnsupported)
+	}
 	if c.closed.Load() {
 		return nil, c.errClosed(opFetchInbox)
 	}
@@ -251,6 +257,9 @@ func (c *Conn) FetchInbox(_ context.Context, ch connector.ChannelRef) ([]connect
 // and are listed to the agent, which removes them on the router and
 // acknowledges (POST /agent/v1/inbox/ack).
 func (c *Conn) DeleteInbox(_ context.Context, ch connector.ChannelRef, remoteIDs []string) error {
+	if ch.ModemChannel != nil {
+		return domain.Permanent(opDeleteInbox, ErrModemChannelUnsupported)
+	}
 	if c.closed.Load() {
 		return c.errClosed(opDeleteInbox)
 	}
@@ -269,6 +278,9 @@ func (c *Conn) DeleteInbox(_ context.Context, ch connector.ChannelRef, remoteIDs
 // first check-in, or when it is older than StaleAfter, the channel is down
 // (Transient, code unreachable).
 func (c *Conn) Health(_ context.Context, ch connector.ChannelRef) (connector.ChannelHealth, error) {
+	if ch.ModemChannel != nil {
+		return connector.ChannelHealth{}, domain.Permanent(opHealth, ErrModemChannelUnsupported)
+	}
 	if c.closed.Load() {
 		return connector.ChannelHealth{}, c.errClosed(opHealth)
 	}

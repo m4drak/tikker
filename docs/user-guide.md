@@ -87,6 +87,7 @@ Domyślne wartości:
 |---|---|---|---|
 | `rate_per_min` | 6 | 1–600 | Limit wysyłki kanału. Nadmiar czeka w kolejce; to nie jest błąd `429`. |
 | `max_segments` | 3 | 1–10 | Maksymalna liczba segmentów jednej wiadomości. Działa razem z możliwościami konektora. |
+| `modem_channel` | `null` | 0–15 lub `null` | Numer kanału (tty) modemu USB używany do SMS; `null` to kanał domyślny routera (`/tool sms channel`). W `PATCH` `null` czyści wartość. Tylko dla portów szeregowych (np. `usb2`), nie dla `lte1` (ADR 0005). |
 | `transliterate` | `true` dla konektora bez UCS-2 (`routeros-rest` oraz `agent` przy domyślnym `TIKKER_AGENT_UCS2=false`), `false` dla `agent` z włączonym UCS-2 | – | Zamiana polskich znaków na ASCII przed wysyłką (patrz rozdz. 4). |
 | `tags` | puste | do 16 tagów | Routing: żądanie z `tags` trafia na kanał, który ma **wszystkie** te tagi. |
 
@@ -96,6 +97,92 @@ Wyłączenie przełącznikiem w panelu ma pierwszeństwo przed wynikiem sprawdze
 > **Uwaga o RouterOS.** Konektor `routeros-rest` zakłada: tylko GSM-7, jeden segment, brak konkatenacji. Te
 > założenia pochodzą z researchu (`ASSUMPTION(T00)`) i nie zostały jeszcze potwierdzone na sprzęcie. Sprawdź je
 > na swoim modelu przed uruchomieniem produkcyjnym.
+
+### Modem USB na porcie szeregowym (ppp-client)
+
+Ta sekcja dotyczy routerów bez wbudowanego modemu LTE (np. hEX), do których podłączono modem USB, np. Huawei E3372
+w trybie „stick” (szeregowym). Decyzja i jej uzasadnienie: [ADR 0005](adr/0005-modemy-szeregowe.md).
+
+> **Weryfikacja.** Ta obsługa nie została jeszcze sprawdzona na sprzęcie. Punkty oznaczone **[WERYFIKACJA T68]**
+> trzeba potwierdzić na własnym modemie przed użyciem produkcyjnym. Lista pomiarów: [t00-checklist.md](research/t00-checklist.md), sekcja 10.
+
+**Kiedy to dotyczy.** Router nie ma interfejsu `lte` (`/interface lte print` nie pokazuje modemu), a modem USB
+widoczny jest w `/port` jako port szeregowy, np. `usb2`, z kilkoma kanałami (tty). Połączenie danych zestawia
+`/interface ppp-client`. SMS-y idą przez `/tool sms` z `port=usb2` i numerem kanału innym niż kanał danych.
+
+**Modemy HiLink nie są obsługiwane.** Tryb HiLink zamienia modem w mały router z własnym panelem WWW. RouterOS widzi
+go jako interfejs ethernet i dostaje od niego adres z DHCP, a nie ma dostępu do SMS-ów. Jeśli po podłączeniu modemu
+w `/port print` go nie ma, a pojawia się nowy interfejs ethernet, modem jest w trybie HiLink. Przełącz go w tryb
+szeregowy zgodnie z jego dokumentacją.
+
+**Konfiguracja RouterOS.** Na routerze, w konsoli (ta sama składnia w REST):
+
+```routeros
+# 1. Port modemu i liczba jego kanałów
+/port print detail
+# szukaj portu usbN; liczba kanałów w polu channels [WERYFIKACJA T68]
+
+# 2. Klient PPP na tym porcie: kanał danych i kanał info
+/interface ppp-client print detail
+# przykład: data-channel=0 info-channel=1
+
+# 3. Kanał SMS: inny niż data-channel i info-channel (przykład: modem ma 3 kanały, SMS na kanale 2)
+/tool sms set port=usb2 channel=2 receive-enabled=yes
+```
+
+Zasady:
+
+- Kanał SMS (`channel` w `/tool sms`) musi być różny od `data-channel` **włączonego** `ppp-client` na tym porcie.
+  Inaczej tikker oznaczy kanał jako `down` (powód `modem_channel_conflict`). Konflikt dotyczy tylko włączonego klienta.
+- Jeśli modem ma **jeden** kanał, SMS i sesja PPP nie mogą działać na nim jednocześnie [WERYFIKACJA T68]. Wtedy wyłącz
+  `ppp-client` (`/interface ppp-client disable`) i wysyłaj SMS-y bez danych przez ten modem.
+- `/tool sms` ma jedną skrzynkę odbiorczą i jeden port odbiorczy. Odbiór działa na kanale ustawionym w `/tool sms`,
+  więc kanał tikkera, który ma odbierać SMS-y, musi mieć `modem_channel` równe `channel` z `/tool sms` albo `null`.
+  Inaczej dostaje pustą listę skrzynki.
+
+**Konfiguracja w tikkerze.** Dodaj urządzenie i uruchom **Test**. Wynik zawiera sekcję porty szeregowe
+(`serial_ports`): nazwę portu, liczbę kanałów, do czego port jest używany (`used_by`), powiązany `ppp-client` z kanałem
+danych i info oraz sugerowany kanał SMS. Sugerowany kanał omija zarówno kanał danych, jak i info.
+
+Kanał dodaje się jak każdy inny (rozdz. 3, „Dodanie kanału”), z portem `usb2` i polem `modem_channel`. Pole
+`modem_channel` to numer kanału modemu, liczba 0–15. `null` oznacza domyślny kanał z `/tool sms`. Dla portu LTE
+(`lte1`) pole musi być `null`. API nie sprawdza rodzaju portu: błędną konfigurację pokaże stan kanału.
+
+```sh
+TIKKER_URL=https://sms.example.com/api/v1
+TOKEN='tkr_xxxxxxxx_yyyyyyyy'   # token z zakresem admin (sekcja 6)
+
+curl -sS -X POST "$TIKKER_URL/channels" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"device_id":"01M892CBQGHA3FGHBEPHY2KDRX","port":"usb2","modem_channel":2,"name":"Modem USB"}'
+# -> 201 Created, Location: /api/v1/channels/{id}
+```
+
+**Stan kanału szeregowego.**
+
+- `ok` znaczy: port istnieje i nie ma konfliktu kanałów. To **nie** znaczy, że modem jest zarejestrowany w sieci
+  operatora. Bez `ppp-client info` tikker nie odczytuje rejestracji, więc panel nie pokazuje sygnału ani operatora
+  dla takiego kanału: pola `signal` i `operator` w odpowiedzi API są puste.
+- `down` z powodem w `state_reason` oznacza błąd konfiguracji:
+  - `health check failed: modem_channel_conflict` – kanał SMS jest kanałem danych włączonego `ppp-client`;
+  - `health check failed: modem_channel_range` – modem nie ma takiego kanału;
+  - `health check failed: modem_channel_on_lte` – `modem_channel` ustawiony dla portu LTE;
+  - `health check failed: unknown_port` – routera nie ma takiego portu (np. modem odłączony od USB).
+- Stan sesji PPP (`running`) nie wpływa na stan kanału SMS. SMS-y działają bez sesji danych. Wyłączony `ppp-client`
+  nie powoduje błędu.
+- Problemy z siecią ujawnią się dopiero przy wysyłce, jak na każdym kanale.
+
+**Ograniczenia.**
+
+- Tylko GSM-7 i jeden segment, tak jak port LTE w konektorze `routeros-rest`. To ograniczenie pochodzi z `/tool sms send`,
+  nie z modemu. Polskie znaki wymagają transliteracji na kanale (rozdz. 4).
+- Konektor `agent` nie obsługuje portów szeregowych. Wysyłka, odbiór i zdrowie kanału z `modem_channel` kończą się
+  błędem trwałym (`permanent`), dopóki nie powstanie osobna obsługa.
+- Nieznane na sprzęcie [WERYFIKACJA T68]: format pól `/port` i `ppp-client` w REST API, przyjmowanie `channel` w
+  `/tool/sms/send` jako liczby lub tekstu, błąd przy wysyłce na kanale danych, wpływ `ppp-client info` na sesję PPP
+  (dlatego sprawdzanie operatora i sygnału jest domyślnie wyłączone), zachowanie `/tool sms` po odłączeniu modemu
+  i odbiór SMS-ów na kanale szeregowym.
 
 ## 4. Wysyłka SMS
 

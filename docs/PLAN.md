@@ -353,3 +353,102 @@ Rozkład: Opus 6, Sonnet 13, Haiku 9. Przeglądy krzyżowe są dodatkowe (§1.2)
 4. PostgreSQL jako alternatywny store – Sonnet / ChatGPT (flagowy).
 5. Bramka e-mail↔SMS, CLI – Sonnet / Gemini Pro. **Zrobione (2026-11-24):** CLI `tikker sms send|get|list|cancel|inbox` (PR #15, `internal/client`, sekcja 11 przewodnika) oraz bramka e-mail↔SMS (PR #17, ADR 0004): serwer SMTP submission `internal/mailgw` (AUTH tokenem API z `sms:send`, TLS poza loopbackiem, bez przekazywania, `Message-ID` jako klucz idempotencji, limity sesji i połączeń) oraz powiadomienia e-mail o SMS-ach przychodzących `internal/mailnotify` (trwała kolejka `mail_outbox`, ponowienia do `max_age`, limit na godzinę). Obie funkcje domyślnie wyłączone; `docs/email-gateway.md`, model zagrożeń §3a.
 6. Raporty doręczenia (jeśli RouterOS/modem udostępni) – Opus / ChatGPT (flagowy).
+
+## 6. Modemy USB z `ppp-client` (T60–T67)
+
+**Cel:** kanał na modemie USB (np. Huawei E3372 w trybie „stick”) podłączonym do routera bez interfejsu `lte`
+(np. hEX). RouterOS widzi taki modem jako port szeregowy (`/port`, np. `usb2`) z kilkoma kanałami (tty),
+a połączenie danych jako `/interface ppp-client`. SMS idą przez `/tool sms` z `port=usb2` i numerem kanału
+innym niż kanał danych PPP. Decyzja: [ADR 0005](adr/0005-modemy-szeregowe.md).
+
+**Stan (2026-12-02):** T60–T67 zrobione na gałęzi `claude/focused-pascal-sbedbo` (do przeglądu człowieka: ADR 0005,
+kontrakt T61, konektor T63). Test E2E na fake RouterOS (`-serial usb2:3:0:1`): test urządzenia wykrywa port szeregowy
+z sugerowanym kanałem, kanał `usb2`/2 jest `ok`, SMS idzie z `channel=2`, kanał danych PPP i `modem_channel` na porcie
+LTE dają `down` z czytelnym powodem. Otwarte: T68 (sprzęt); opcja konektora `SerialInfo` nie ma jeszcze zmiennej
+konfiguracyjnej (konfiguracja nie ma wzorca opcji `routeros-rest`), więc `ppp-client info` jest wyłączone.
+
+Poza zakresem: modemy HiLink (widoczne jako ethernet, RouterOS nie obsługuje w nich SMS) i konektor `agent`
+(odrzuca kanał szeregowy błędem `Permanent`; obsługa w osobnym zadaniu po T00).
+
+### Zależności
+
+```
+T60 ─► T61 ─┬─► T62 ─► T63 ─┐
+            ├─► T64 ───────►├─► T66
+            └─► T65         │
+T60 ─► T67 (szkic) ─────────┴─► T67 (finalizacja) ; T68 (sprzęt, człowiek)
+```
+
+#### T60 – ADR i specyfikacja portów szeregowych
+- **Wynik:** ADR 0005, poprawki SPEC §3 i §4.1, punkty [WERYFIKACJA] dla modemów szeregowych.
+- **Kryteria:** decyzje: rodzaj portu wykrywa konektor; numer kanału modemu w kanale tikkera; zachowanie
+  `Health` bez danych o rejestracji; konflikt z kanałem danych PPP.
+- **Zależności:** brak. **Poziom:** L3. **Model:** Claude Opus. **Alternatywa:** ChatGPT (flagowy).
+
+#### T61 – Kontrakt: `modem_channel` i porty szeregowe
+- **Wynik:** `api/openapi.yaml` (`Channel.modem_channel`, `ChannelCreate/Update.modem_channel`,
+  `DeviceTestResult.serial_ports`, schemat `SerialPort`), `domain.Channel.ModemChannel`,
+  `connector.ChannelRef.ModemChannel`, `connector.PortInfo.Kind/Serial`, `connector.ChannelHealth.RegistrationUnknown`.
+- **Kryteria:** zmiany wyłącznie addytywne; `make lint test` przechodzi bez zmian w zachowaniu.
+- **Zależności:** T60. **Poziom:** L3 (kontrakt, osobny PR, przegląd człowieka). **Model:** Claude Opus. **Alternatywa:** ChatGPT (flagowy).
+
+#### T62 – Fake RouterOS: porty szeregowe i `ppp-client`
+- **Wynik:** w `internal/connector/fake`: `GET /rest/port`, `GET /rest/interface/ppp-client`,
+  `POST /rest/interface/ppp-client/info`, obsługa argumentu `channel` w `/tool/sms/send` (rejestr wysłanych
+  zapisuje kanał; wysyłka na kanale danych aktywnego `ppp-client` daje błąd jak RouterOS [WERYFIKACJA]),
+  sterowanie scenariuszami (dodanie modemu szeregowego, liczba kanałów, `ppp-client` running/disabled, błąd `info`).
+- **Kryteria:** testy fake'a; README fake'a zaktualizowane; istniejące testy bez zmian.
+- **Zależności:** T61. **Poziom:** L2. **Model:** Claude Sonnet. **Alternatywa:** DeepSeek V4 Flash @ Hermes.
+
+#### T63 – Konektor `routeros-rest`: porty szeregowe
+- **Wynik:** `Probe` wykrywa porty z `/port` (z `channels`, `used-by`, powiązanym `ppp-client`, kanałem danych i info);
+  `Health` dla portu szeregowego (istnienie portu, stan `ppp-client`, opcjonalnie `info` za opcją konektora);
+  `Send` przekazuje `channel` przy `ModemChannel != nil`; `Health` zwraca błąd `Permanent`, gdy kanał SMS jest kanałem
+  danych włączonego `ppp-client` albo gdy `ModemChannel` ustawiono dla portu LTE; `FetchInbox` porównuje port i kanał
+  z `/tool sms`. Założenia oznaczone `ASSUMPTION(T00)`.
+- **Kryteria:** testy kontraktowe przeciw fake (T62) dla wszystkich ścieżek; README konektora zaktualizowane;
+  brak regresji dla portów LTE.
+- **Zależności:** T61, T62. **Poziom:** L3 (integracja z RouterOS). **Model:** Claude Opus. **Alternatywa:** ChatGPT (flagowy).
+
+#### T64 – Store i REST API: `modem_channel`, `serial_ports`
+- **Wynik:** migracja `0008_modem_channel.sql`, repozytorium kanałów, `internal/admin` (tworzenie/zmiana kanału,
+  wynik testu urządzenia z portami szeregowymi), `internal/api` (DTO, walidacja 0–15, `PATCH` z `null`).
+- **Kryteria:** testy migracji, repozytorium i API (zakres 0–15, `null` w `PATCH` czyści wartość). API nie sprawdza
+  rodzaju portu: zna go dopiero konektor, a błędną konfigurację zgłasza `Health` (ADR 0005).
+- **Zależności:** T61. **Poziom:** L2. **Model:** Claude Sonnet. **Alternatywa:** Gemini Pro.
+
+#### T65 – Przekazanie kanału modemu i klasyfikacja zdrowia
+- **Wynik:** `ModemChannel` w każdym `connector.ChannelRef` (`queue`, `health`, `inbox`); `health.classify`:
+  `Running && RegistrationUnknown` → `ok` (bez operatora i sygnału).; konektor `agent` odrzuca `ModemChannel != nil`
+  błędem `Permanent` (ADR 0005 pkt 7).
+- **Kryteria:** testy tabelaryczne `classify`; test, że worker, poller i health checker przekazują kanał modemu.
+- **Zależności:** T61. **Poziom:** L1. **Model:** Claude Haiku. **Alternatywa:** DeepSeek V4 Flash @ Hermes.
+
+#### T66 – Panel WWW: porty szeregowe
+- **Wynik:** strona testu urządzenia pokazuje porty szeregowe (kanały, `used-by`, `ppp-client`, sugerowany kanał SMS);
+  formularz kanału z polem „kanał modemu”; tłumaczenia pl/en.
+- **Kryteria:** testy stron; ostrzeżenie w UI, gdy wybrany kanał jest kanałem danych `ppp-client`.
+- **Zależności:** T63, T64. **Poziom:** L2. **Model:** Claude Sonnet. **Alternatywa:** Gemini Pro.
+
+#### T67 – Dokumentacja modemów USB
+- **Wynik:** sekcja w `docs/user-guide.md` i `docs/user-guide.en.md` (konfiguracja RouterOS: `/port`, `ppp-client`
+  `data-channel`/`info-channel`, `/tool sms set port=usbN channel=M`), uzupełnienie `docs/deploy-mikrotik.md`,
+  punkty do `docs/research/t00-checklist.md`, aktualizacja stanu w PLAN.
+- **Kryteria:** komendy spójne z ADR 0005; [WERYFIKACJA] przy niepotwierdzonych założeniach.
+- **Zależności:** T60 (szkic), T63/T66 (finalizacja). **Poziom:** L1. **Model:** Claude Haiku. **Alternatywa:** DeepSeek V4 Flash @ Hermes.
+
+#### T68 – Weryfikacja na sprzęcie
+- **Wynik:** wyniki punktów T00-USB z checklisty (hEX + modem Huawei w trybie szeregowym), golden files dla konektora.
+- **Zależności:** T63. **Wymaga człowieka z urządzeniem.** **Model:** Claude Haiku (checklista, zapis wyników). **Alternatywa:** Gemini Flash.
+
+| Zadanie | Opis | Poziom | Model główny | Alternatywa |
+|---|---|---|---|---|
+| T60 | ADR i SPEC | L3 | Opus | ChatGPT (flagowy) |
+| T61 | Kontrakt | L3 | Opus | ChatGPT (flagowy) |
+| T62 | Fake RouterOS | L2 | Sonnet | DeepSeek V4 Flash @ Hermes |
+| T63 | Konektor | L3 | Opus | ChatGPT (flagowy) |
+| T64 | Store i API | L2 | Sonnet | Gemini Pro |
+| T65 | Przekazanie kanału, zdrowie | L1 | Haiku | DeepSeek V4 Flash @ Hermes |
+| T66 | Panel WWW | L2 | Sonnet | Gemini Pro |
+| T67 | Dokumentacja | L1 | Haiku | DeepSeek V4 Flash @ Hermes |
+| T68 | Sprzęt (+człowiek) | L1 | Haiku | Gemini Flash |

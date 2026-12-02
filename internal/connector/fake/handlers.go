@@ -52,6 +52,12 @@ func classify(path string) (ep Endpoint, id string) {
 		return EndpointLTE, ""
 	case "interface/lte/monitor":
 		return EndpointLTEMonitor, ""
+	case "port":
+		return EndpointPort, ""
+	case "interface/ppp-client":
+		return EndpointPPPClient, ""
+	case "interface/ppp-client/info":
+		return EndpointPPPInfo, ""
 	case "system/resource":
 		return EndpointResource, ""
 	case "system/routerboard":
@@ -93,6 +99,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleLTEList(w, r)
 	case EndpointLTEMonitor:
 		s.handleLTEMonitor(w, r)
+	case EndpointPort:
+		s.handlePortList(w, r)
+	case EndpointPPPClient:
+		s.handlePPPClientList(w, r)
+	case EndpointPPPInfo:
+		s.handlePPPClientInfo(w, r)
 	case EndpointResource:
 		s.handleResource(w, r)
 	case EndpointRouterboard:
@@ -223,13 +235,18 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, f *Fault) {
 			return
 		}
 	}
-	sem, known := s.portSem[port]
+	sem, known := s.portSemFor(port)
 	if !known {
 		writeErr(w, http.StatusBadRequest, "input does not match any value of port")
 		return
 	}
 	if !validPhone(phone) {
 		writeErr(w, http.StatusBadRequest, "invalid phone-number")
+		return
+	}
+	channel, okChan := parseChannel(body)
+	if !okChan {
+		writeErr(w, http.StatusBadRequest, "invalid value of argument channel")
 		return
 	}
 	septets, isGSM := gsm7Encode(msg)
@@ -262,13 +279,20 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, f *Fault) {
 	defer func() { <-sem }()
 
 	s.mu.Lock()
-	st := s.lte[port]
-	registered := st.Registered()
 	delay, timeout := s.sendDelay, s.sessionTimeout
+	var failStatus int
+	var failDetail string
+	if st, isLTE := s.lte[port]; isLTE {
+		if !st.Registered() {
+			// ASSUMPTION(T00): no registration is a 500 (transient), text unknown.
+			failStatus, failDetail = http.StatusInternalServerError, "failure: not registered to network"
+		}
+	} else {
+		failStatus, failDetail = s.checkSerialSendLocked(port, channel)
+	}
 	s.mu.Unlock()
-	if !registered {
-		// ASSUMPTION(T00): no registration is a 500 (transient), text unknown.
-		writeErr(w, http.StatusInternalServerError, "failure: not registered to network")
+	if failStatus != 0 {
+		writeErr(w, failStatus, failDetail)
 		return
 	}
 
@@ -277,6 +301,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, f *Fault) {
 		ReceivedAt: received, StartedAt: time.Now(),
 	}
 	rec.Type, _ = strField(body, "type")
+	rec.Channel = channel
 	sessionClosed := delay >= timeout
 	if sessionClosed {
 		// The REST session ends while the modem is still busy.
@@ -413,7 +438,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		"remove-sent-sms-after-send": yesNo(st.RemoveSentSMSAfterSend),
 		"sms-storage":                st.SMSStorage,
 		"polling":                    yesNo(st.Polling),
-		"channel":                    "0",
+		fieldSMSChannel:              strconv.Itoa(st.Channel),
 	})
 }
 

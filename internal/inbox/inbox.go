@@ -226,7 +226,7 @@ func New(cfg Config) (*Poller, error) {
 	}
 	return &Poller{
 		ch:   cfg.Channel,
-		ref:  connector.ChannelRef{ChannelID: cfg.Channel.ID, Port: cfg.Channel.Port},
+		ref:  connector.ChannelRef{ChannelID: cfg.Channel.ID, Port: cfg.Channel.Port, ModemChannel: cfg.Channel.ModemChannel},
 		conn: cfg.Conn,
 		st:   cfg.Store,
 		clk:  cfg.Clock,

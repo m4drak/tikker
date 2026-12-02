@@ -233,3 +233,101 @@ Po testach usuń użytkownika testowego, wyłącz `www`/`www-ssl` lub ogranicz `
 | gsm-ext-81 | | | | | |
 | emoji | | | | | |
 | newline | | | | | |
+
+## 10. T68 – modem USB (port szeregowy)
+
+Cel: potwierdzić na sprzęcie założenia z [ADR 0005](../adr/0005-modemy-szeregowe.md) (sekcja „Konsekwencje”) dla modemu
+USB w trybie szeregowym (np. Huawei E3372 „stick”) na routerze bez interfejsu `lte` (np. hEX). Wyniki wpisz do tabeli
+poniżej i do opisu w [user-guide.md](../user-guide.md) (sekcja 3, „Modem USB na porcie szeregowym”), zamieniając
+oznaczenia **[WERYFIKACJA T68]** na potwierdzone albo obalone.
+
+Uwagi:
+- Modem musi być w trybie szeregowym, a nie HiLink (w HiLink RouterOS nie ma dostępu do SMS-ów). Przełączenie trybu
+  opisuje dokumentacja modemu, nie RouterOS.
+- Wysyłaj tylko na własny numer testowy (jak w sekcji 0).
+- Zapisz wersję RouterOS i model modemu (`/port print detail`, `/system resource print`); bez nich wynik nie jest
+  porównywalny.
+- Testy 10.4 i 10.5 mogą zakłócić sesję PPP albo modem. Wykonuj je, gdy nie zależy Ci na danych.
+
+### 10.1 Pola REST portów i klienta PPP (ADR: `/port`, `/interface/ppp-client`)
+
+```
+curl -sk -u "$USER:$PASS" https://<ROUTER>/rest/port
+curl -sk -u "$USER:$PASS" https://<ROUTER>/rest/interface/ppp-client
+```
+
+Zanotuj nazwy pól i ich typy: `/port` – `name`, `channels`, `used-by`, `inactive`; `/interface/ppp-client` – `port`,
+`data-channel`, `info-channel`, `disabled`, `running`. Sprawdź, czy wartość `channels` odpowiada liczbie kanałów z
+dokumentacji modemu. Porównaj z konsolą: `/port print detail` oraz `/interface ppp-client print detail`.
+
+### 10.2 Typ `channel` w `/tool/sms/send` (ADR: liczba lub tekst)
+
+Wyślij ten sam tekst na dwa wywołania, różniące się typem `channel` (kanał SMS różny od danych PPP):
+
+```
+curl -sk -u "$USER:$PASS" -H 'Content-Type: application/json' \
+  -d '{"port":"usb2","channel":"2","phone-number":"+48…","message":"test typ tekst"}' https://<ROUTER>/rest/tool/sms/send
+curl -sk -u "$USER:$PASS" -H 'Content-Type: application/json' \
+  -d '{"port":"usb2","channel":2,"phone-number":"+48…","message":"test typ liczba"}' https://<ROUTER>/rest/tool/sms/send
+```
+
+Zanotuj, które wywołanie przyjęto, a które odrzucono, oraz kod i treść błędu. Jeśli oba działają, zapisz to: tikker
+wysyła wartość jako tekst (`"<n>"`), zgodnie z ADR.
+
+### 10.3 Wysyłka na kanale danych aktywnego `ppp-client`
+
+Przy sesji PPP działającej na kanale `data-channel=N` wyślij SMS z `channel=N` (np. `N=0`). Zanotuj: kod HTTP, treść
+błędu, czas odpowiedzi (`duration_ms`) i czy sesja PPP nadal działa (`/interface ppp-client print`). To potwierdza
+założenie, że konflikt kanałów trzeba wykrywać w `Health`, a nie zdać się na błąd przy wysyłce.
+
+### 10.4 Wpływ `ppp-client info` na sesję PPP
+
+Przed testem zanotuj stan sesji (`running`, czas połączenia, adres IP). Następnie wykonaj raz:
+
+```
+/interface ppp-client info <nazwa-klienta>
+```
+
+albo jego odpowiednik REST (`POST /rest/interface/ppp-client/info`). Sprawdź po minucie: czy sesja PPP nadal działa,
+czy nie zmienił się adres i czy `/tool sms` nadal wysyła. Zanotuj, czy komenda wysyła AT na kanał info i czy zakłóca
+modem. Jeśli sesja padła, opisz dokładnie kolejność zdarzeń. Wynik decyduje, czy opcja `SerialInfo` zostaje domyślnie wyłączona.
+
+### 10.5 `/tool sms` po odłączeniu modemu
+
+1. Przy działającym modemie: `/tool sms print` i `GET /rest/tool/sms`.
+2. Odłącz modem USB (router włączony), odczekaj 60 s, potem `/port print` i `/tool sms print`.
+3. Wyślij SMS przez tikkera na kanał `usb2` i zapisz błąd (kod, treść, czas).
+4. Podłącz modem z powrotem i sprawdź, czy `/tool sms` wraca do poprzedniego stanu bez zmian konfiguracji.
+
+Zanotuj: czy port `usb2` znika z `/port`, czy `/tool sms` zachowuje `port` i `channel`, oraz czy tikker zmienia stan
+kanału (`down`/`degraded`) z odpowiednim `state_reason`.
+
+### 10.6 Odbiór SMS na kanale szeregowym i pola skrzynki
+
+1. Ustaw `/tool sms set port=usb2 channel=2 receive-enabled=yes`, a następnie wyślij SMS z telefonu na numer SIM modemu.
+2. Pobierz skrzynkę (`/tool sms inbox print detail` i `GET /rest/tool/sms/inbox`). Sprawdź, czy wpis się pojawił.
+3. Zanotuj, czy wpis ma pole `port` (wartość `usb2`?) i czy występuje pole kanału. Jeśli nie, zanotuj, że pole nie istnieje
+   (ADR: wpisy bez `port` należą do portu z `/tool sms`).
+4. Sprawdź, czy kanał tikkera z `modem_channel=2` dostaje wiadomość, a kanał z innym `modem_channel` dostaje pustą listę.
+
+Dla procedury anonimizacji skrzynki zob. sekcja 8 (treść `message` i `pdu` są maskowane; numer nadawcy też).
+
+### 10.7 Anonimizacja zrzutów z modemu USB
+
+Zrzuty `/port`, `/interface/ppp-client` i `/interface lte` mogą zawierać dane dostępowe PPP (login, hasło, APN, jeśli
+występuje), numery seryjne, IMEI i IMSI modemu. Przed commitem przejrzyj je według sekcji 8: sprawdź
+`grep -rEn '\+?[0-9]{9,}'` i `grep -rEin 'password|user|apn|imei|imsi|serial'`. Hasła PPP i APN zastąp `<PPP-…>`.
+Nie commituj surowych wyników `ppp-client print`, dopóki ich nie przejrzysz.
+
+### 10.8 Tabela wyników T68
+
+| Punkt (ADR 0005) | Wynik | Potwierdzone? |
+|---|---|---|
+| 10.1 pola `/port` (`name`, `channels`, `used-by`, `inactive`) | | |
+| 10.1 pola `/interface/ppp-client` (`port`, `data-channel`, `info-channel`, `disabled`, `running`) | | |
+| 10.2 `channel` w `/tool/sms/send`: tekst czy liczba | | |
+| 10.3 błąd przy wysyłce na kanale danych aktywnego PPP | | |
+| 10.4 wpływ `ppp-client info` na sesję PPP | | |
+| 10.5 `/tool sms` po odłączeniu modemu | | |
+| 10.6 odbiór SMS na kanale szeregowym | | |
+| 10.6 pole `port` we wpisach skrzynki | | |

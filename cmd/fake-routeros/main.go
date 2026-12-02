@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -42,6 +43,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, ready cha
 	user := fs.String("user", "tikker", "basic-auth user")
 	password := fs.String("password", "tikker-test", "basic-auth password")
 	ports := fs.String("ports", "lte1", "comma-separated LTE interface names")
+	serial := fs.String("serial", "", "comma-separated USB serial modems name:channels[:data-channel:info-channel], e.g. usb2:3:0:1 (the data/info pair adds an enabled ppp-client)")
 	useTLS := fs.Bool("tls", false, "serve HTTPS with a self-signed certificate and print its SHA-256 fingerprint")
 	tlsHosts := fs.String("tls-hosts", "", "extra comma-separated DNS names/IPs for the certificate")
 	lenient := fs.Bool("lenient", false, "accept messages over 160 characters and non-GSM-7 text")
@@ -63,8 +65,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, ready cha
 		return errors.New("at least one port required")
 	}
 
+	serialList, err := parseSerial(*serial)
+	if err != nil {
+		return err
+	}
 	srv := fake.New(fake.Options{
-		User: *user, Password: *password, Ports: portList, Lenient: *lenient,
+		Serial: serialList,
+		User:   *user, Password: *password, Ports: portList, Lenient: *lenient,
 		SendDelay: *sendDelay, SessionTimeout: *sessionTimeout,
 		InboxLimit: *inboxLimit, AutoErase: *autoErase,
 	})
@@ -124,4 +131,32 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, ready cha
 		}
 		return err
 	}
+}
+
+// parseSerial parses the -serial flag.
+func parseSerial(spec string) ([]fake.SerialState, error) {
+	var out []fake.SerialState
+	for _, item := range strings.Split(spec, ",") {
+		if item = strings.TrimSpace(item); item == "" {
+			continue
+		}
+		parts := strings.Split(item, ":")
+		if parts[0] == "" || (len(parts) != 2 && len(parts) != 4) {
+			return nil, fmt.Errorf("-serial %q: want name:channels[:data-channel:info-channel]", item)
+		}
+		nums := make([]int, len(parts)-1)
+		for i, p := range parts[1:] {
+			n, err := strconv.Atoi(p)
+			if err != nil || n < 0 {
+				return nil, fmt.Errorf("-serial %q: bad number %q", item, p)
+			}
+			nums[i] = n
+		}
+		st := fake.SerialState{Name: parts[0], Channels: nums[0]}
+		if len(nums) == 3 {
+			st = st.WithPPP(nums[1], nums[2])
+		}
+		out = append(out, st)
+	}
+	return out, nil
 }

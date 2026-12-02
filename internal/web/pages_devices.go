@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/m4drak/tikker/internal/admin"
@@ -96,20 +97,21 @@ type deviceRow struct {
 }
 
 type adminChannelRow struct {
-	ID          domain.ID
-	Name        string
-	Port        string
-	Tags        []string
-	State       domain.ChannelState
-	StateKey    string
-	Reason      string
-	Operator    string
-	Signal      string
-	Enabled     bool
-	RatePerMin  int
-	MaxSegments int
-	Translit    bool
-	Queue       int
+	ID           domain.ID
+	Name         string
+	Port         string
+	ModemChannel string // serial channel of a USB modem; "" is the device default
+	Tags         []string
+	State        domain.ChannelState
+	StateKey     string
+	Reason       string
+	Operator     string
+	Signal       string
+	Enabled      bool
+	RatePerMin   int
+	MaxSegments  int
+	Translit     bool
+	Queue        int
 }
 
 type devicesData struct {
@@ -174,7 +176,7 @@ func (s *Server) channelRows(r *http.Request, dev domain.Device) ([]adminChannel
 func (s *Server) channelRowOf(v admin.ChannelView) adminChannelRow {
 	c, st := v.Channel, v.State()
 	return adminChannelRow{
-		ID: c.ID, Name: channelName(c), Port: c.Port, Tags: c.Tags, State: st, StateKey: stateKey(st),
+		ID: c.ID, Name: channelName(c), Port: c.Port, ModemChannel: intText(c.ModemChannel), Tags: c.Tags, State: st, StateKey: stateKey(st),
 		Reason: c.StateReason, Operator: c.Operator, Signal: signalText(c.Signal), Enabled: c.Enabled,
 		RatePerMin: c.RatePerMin, MaxSegments: c.MaxSegments, Translit: c.Transliterate, Queue: v.QueueDepth,
 	}
@@ -399,6 +401,7 @@ type testView struct {
 	Board       string
 	TLS         *testTLSView
 	Ports       []testPortView
+	SerialPorts []testSerialView
 	ErrorKey    string // translation key of the error code
 	ErrorDetail string
 }
@@ -417,6 +420,32 @@ type testPortView struct {
 	Registration string
 	Signal       string
 	Channel      domain.ID // "" when there is no channel yet
+}
+
+// testSerialView is a serial modem port of the test result. Numbers are
+// strings: "" means unknown.
+type testSerialView struct {
+	Port        string
+	Running     bool
+	Channels    string
+	UsedBy      string
+	PPPClient   string
+	PPPDisabled bool
+	Data        string
+	Info        string
+	SMS         string
+	Suggested   string // also the pre-filled channel of "add channel"
+	// SMSIsData marks an /tool sms channel that is the ppp-client data channel.
+	SMSIsData bool
+	Channel   domain.ID
+}
+
+// intText formats an optional number; "" is unknown.
+func intText(n *int) string {
+	if n == nil {
+		return ""
+	}
+	return strconv.Itoa(*n)
 }
 
 // testErrKeys maps the error code of a failed test to its translation key.
@@ -460,6 +489,15 @@ func (s *Server) deviceTest(w http.ResponseWriter, r *http.Request) {
 	for _, pi := range res.Ports {
 		v.Ports = append(v.Ports, testPortView{Port: pi.Port, Running: pi.Running, Operator: pi.Operator,
 			Registration: pi.Registration, Signal: signalText(pi.Signal), Channel: pi.ChannelID})
+	}
+	for _, sp := range res.SerialPorts {
+		v.SerialPorts = append(v.SerialPorts, testSerialView{
+			Port: sp.Port, Running: sp.Running, Channels: intText(sp.Channels), UsedBy: sp.UsedBy,
+			PPPClient: sp.PPPClient, PPPDisabled: sp.PPPDisabled, Data: intText(sp.DataChannel), Info: intText(sp.InfoChannel),
+			SMS: intText(sp.SMSChannel), Suggested: intText(sp.SuggestedChannel),
+			SMSIsData: sp.SMSChannel != nil && sp.DataChannel != nil && *sp.SMSChannel == *sp.DataChannel,
+			Channel:   sp.ChannelID,
+		})
 	}
 	if res.Error != nil {
 		v.ErrorKey = testErrKeys[res.Error.Code]

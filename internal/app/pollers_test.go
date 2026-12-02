@@ -49,6 +49,10 @@ func TestPollerSupervisor(t *testing.T) {
 	spec := func(id domain.ID, port string, enabled bool, conn connector.Connector) api.ChannelSpec {
 		return api.ChannelSpec{Channel: domain.Channel{ID: id, DeviceID: "dev", Port: port, Enabled: enabled}, Connector: conn}
 	}
+	withModem := func(sp api.ChannelSpec, mc int) api.ChannelSpec {
+		sp.Channel.ModemChannel = &mc
+		return sp
+	}
 	running := func() *pollerRun {
 		sup.mu.Lock()
 		defer sup.mu.Unlock()
@@ -69,6 +73,10 @@ func TestPollerSupervisor(t *testing.T) {
 		}, wantCount: 1},
 		{name: "new connector restarts it", specs: []api.ChannelSpec{spec("ch1", "lte1", true, connB)}, wantCount: 1, wantConn: connB, restarted: true},
 		{name: "new port restarts it", specs: []api.ChannelSpec{spec("ch1", "lte2", true, connB)}, wantCount: 1, wantConn: connB, restarted: true},
+		{name: "new modem channel restarts it", specs: []api.ChannelSpec{withModem(spec("ch1", "lte2", true, connB), 2)}, wantCount: 1, wantConn: connB, restarted: true},
+		{name: "same modem channel keeps it", specs: []api.ChannelSpec{withModem(spec("ch1", "lte2", true, connB), 2)}, wantCount: 1},
+		{name: "modem channel 0 is not the default", specs: []api.ChannelSpec{withModem(spec("ch1", "lte2", true, connB), 0)}, wantCount: 1, wantConn: connB, restarted: true},
+		{name: "cleared modem channel restarts it", specs: []api.ChannelSpec{spec("ch1", "lte2", true, connB)}, wantCount: 1, wantConn: connB, restarted: true},
 		{name: "removed channel stops it", specs: nil, wantCount: 0},
 	}
 	var prev *pollerRun
