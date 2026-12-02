@@ -200,33 +200,63 @@
   # tmpdir on external media, otherwise extracting the image fills the internal flash.
   /container config set registry-url=https://registry-1.docker.io tmpdir="$mediaPath/pull"
 
+  # --- container list syntax. RouterOS 7.20 renamed it: mounts and envs are grouped with
+  # list= (was name=) and /container add takes mountlists=/envlists= (was mounts=/envlist=).
+  # A bad parameter name is a parse error for the whole block, even in a branch that never
+  # runs, so the commands using these names are built as strings and run with :parse.
+  # Probe: "find list=" only parses on the new syntax. [WERYFIKACJA: exact version boundary]
+  :local listParam "name"
+  :local mountsParam "mounts"
+  :local envsParam "envlist"
+  :do {
+    :local probe [:parse "/container mounts find list=tikker-data"]
+    $probe
+    :set listParam "list"
+    :set mountsParam "mountlists"
+    :set envsParam "envlists"
+  } on-error={}
+  :log info "tikker setup: container list syntax: $listParam= / $mountsParam= / $envsParam="
+
+  # Values are handed to the :parse'd code through a temporary global (removed at the end),
+  # so passwords with quotes or $ need no escaping.
+  :global tikkerSetupVal
+
   # --- data mount (SQLite and secret.key live here; back it up!)
-  :if ([:len [/container mounts find name=tikker-data]] = 0) do={
-    /container mounts add name=tikker-data src="$mediaPath/data" dst=/data comment="tikker"
+  :local cmd [:parse (":return [/container mounts find " . $listParam . "=tikker-data]")]
+  :if ([:len [$cmd]] = 0) do={
+    :set tikkerSetupVal "$mediaPath/data"
+    :set cmd [:parse (":global tikkerSetupVal; /container mounts add " . $listParam . "=tikker-data src=\$tikkerSetupVal dst=/data comment=tikker")]
+    $cmd
   }
 
   # --- environment variables. Values are visible in /container/envs and in router backups
   # and exports, so treat those as sensitive.
+  # $1 key, $2 value, $3 list parameter name ("list" or "name").
   :local setEnv do={
-    :if ([:len [/container envs find name=tikker key=$1]] = 0) do={
-      /container envs add name=tikker key=$1 value=$2
+    :global tikkerSetupVal
+    :set tikkerSetupVal $2
+    :local f [:parse (":return [/container envs find " . $3 . "=tikker key=" . $1 . "]")]
+    :if ([:len [$f]] = 0) do={
+      :set f [:parse (":global tikkerSetupVal; /container envs add " . $3 . "=tikker key=" . $1 . " value=\$tikkerSetupVal")]
     } else={
-      /container envs set [find name=tikker key=$1] value=$2
+      :set f [:parse (":global tikkerSetupVal; /container envs set [find " . $3 . "=tikker key=" . $1 . "] value=\$tikkerSetupVal")]
     }
+    $f
   }
-  $setEnv "TIKKER_ADMIN_PASSWORD" $adminPassword
+  $setEnv "TIKKER_ADMIN_PASSWORD" $adminPassword $listParam
   # Bound the argon2id peak in the container: one hash at a time (F-05, SPEC §7).
-  $setEnv "TIKKER_PASSWORD_HASH_CONCURRENCY" "1"
+  $setEnv "TIKKER_PASSWORD_HASH_CONCURRENCY" "1" $listParam
   # https:// to the gateway needs no TIKKER_ALLOWED_HTTP_HOSTS: the REST API is reached over TLS
   # with a pinned fingerprint (see the guide).
-  :if ([:len $baseUrl] > 0) do={ $setEnv "TIKKER_BASE_URL" $baseUrl }
+  :if ([:len $baseUrl] > 0) do={ $setEnv "TIKKER_BASE_URL" $baseUrl $listParam }
 
   # --- container stdout goes to the "container" logging topic
   :if ([:len [/system logging find topics=container]] = 0) do={ /system logging add topics=container action=memory }
 
   # --- the container itself
   :if ([:len [/container find comment="tikker"]] = 0) do={
-    /container add remote-image=$image interface=$vethName envlist=tikker mounts=tikker-data root-dir="$mediaPath/root" logging=yes start-on-boot=yes user=$ctrUser memory-max=$ctrMemoryMax dns=$vethGateway comment="tikker"
+    :set cmd [:parse ("/container add remote-image=\"" . $image . "\" interface=\"" . $vethName . "\" " . $envsParam . "=tikker " . $mountsParam . "=tikker-data root-dir=\"" . $mediaPath . "/root\" logging=yes start-on-boot=yes user=\"" . $ctrUser . "\" memory-max=" . $ctrMemoryMax . " dns=" . $vethGateway . " comment=tikker")]
+    $cmd
     :log info "tikker setup: container added, extracting the image"
     # Pulling and extracting is asynchronous: wait for status=stopped (up to ~5 min).
     :local waited 0
@@ -235,6 +265,9 @@
     :log info "tikker setup: container already exists (updating the image: see the guide)"
   }
   :if ([/container get [find comment="tikker"] status] = "stopped") do={ /container start [find comment="tikker"] }
+
+  # Drop the temporary global (it may have held the admin password).
+  /system script environment remove [find name="tikkerSetupVal"]
 }
 
 :log info "tikker setup: done"
