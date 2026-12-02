@@ -1,0 +1,37 @@
+{
+  "auth_token": "test-twilio-signing-secret",
+  "url": "https://hooks.example.com/twilio/status?env=prod",
+  "method": "POST",
+  "content_type": "application/x-www-form-urlencoded",
+  "cases": [
+    {
+      "name": "sent",
+      "params": {
+        "AccountSid": "AC00000000000000000000000000000001",
+        "ApiVersion": "2010-04-01",
+        "From": "+48500000200",
+        "MessageSid": "SM01950000000000000000000000000001",
+        "MessageStatus": "sent",
+        "SmsSid": "SM01950000000000000000000000000001",
+        "SmsStatus": "sent",
+        "To": "+48500000101"
+      },
+      "x_twilio_signature": "PugyYc68f2lpocywdrjVF+8+l7o="
+    },
+    {
+      "name": "failed",
+      "params": {
+        "AccountSid": "AC00000000000000000000000000000001",
+        "ApiVersion": "2010-04-01",
+        "ErrorCode": "30008",
+        "From": "+48500000200",
+        "MessageSid": "SM01950000000000000000000000000003",
+        "MessageStatus": "failed",
+        "SmsSid": "SM01950000000000000000000000000003",
+        "SmsStatus": "failed",
+        "To": "+48500000102"
+      },
+      "x_twilio_signature": "hxwAyCFXm4Hqe0aS2cHGRE0ql7Q="
+    }
+  ]
+}

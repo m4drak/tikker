@@ -1,0 +1,10 @@
+{
+  "to": [
+    "+48500000101"
+  ],
+  "text": "Zabbix alert: host-01 unreachable",
+  "date": "202612021230",
+  "modem_no": "1",
+  "priority": 0,
+  "test": false
+}

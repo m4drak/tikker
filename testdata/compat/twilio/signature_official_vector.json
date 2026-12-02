@@ -1,0 +1,15 @@
+{
+  "source": "twilio/twilio-php RequestValidatorTest.php",
+  "auth_token": "12345",
+  "url": "https://mycompany.com/myapp.php?foo=1&bar=2",
+  "method": "POST",
+  "content_type": "application/x-www-form-urlencoded",
+  "params": {
+    "CallSid": "CA1234567890ABCDE",
+    "Caller": "+14158675309",
+    "Digits": "1234",
+    "From": "+14158675309",
+    "To": "+18005551212"
+  },
+  "x_twilio_signature": "RSOYDt4T1cUTdK1PDd93/VVr8B8="
+}

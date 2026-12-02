@@ -1,0 +1,20 @@
+{
+  "result": [
+    {
+      "UpdatedInDB": "2026-12-02 12:00:03",
+      "InsertIntoDB": "2026-12-02 12:00:00",
+      "SendingDateTime": "2026-12-02 12:00:03",
+      "DeliveryDateTime": null,
+      "Text": "004E006100670069006F007300200061006C006500720074003A002000530065007200760069006300650020004800540054005000200043005200490054004900430041004C",
+      "DestinationNumber": "+48500000101",
+      "Coding": "Default_No_Compression",
+      "SenderID": "smseagle1",
+      "Status": "SendingOKNoReport",
+      "StatusError": "-1",
+      "TextDecoded": "Nagios alert: Service HTTP CRITICAL",
+      "ID": "456",
+      "CreatorID": "smseagle1",
+      "id_folder": "3"
+    }
+  ]
+}

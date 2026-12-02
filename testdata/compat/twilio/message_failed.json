@@ -1,0 +1,24 @@
+{
+  "account_sid": "AC00000000000000000000000000000001",
+  "api_version": "2010-04-01",
+  "body": "Alert: disk full on db-01.",
+  "date_created": "Wed, 02 Dec 2026 12:05:00 +0000",
+  "date_sent": null,
+  "date_updated": "Wed, 02 Dec 2026 12:06:30 +0000",
+  "direction": "outbound-api",
+  "error_code": 30008,
+  "error_message": "Unknown error",
+  "from": "+48500000200",
+  "messaging_service_sid": null,
+  "num_media": "0",
+  "num_segments": "1",
+  "price": null,
+  "price_unit": "USD",
+  "sid": "SM01950000000000000000000000000003",
+  "status": "failed",
+  "subresource_uris": {
+    "media": "/2010-04-01/Accounts/AC00000000000000000000000000000001/Messages/SM01950000000000000000000000000003/Media.json"
+  },
+  "to": "+48500000102",
+  "uri": "/2010-04-01/Accounts/AC00000000000000000000000000000001/Messages/SM01950000000000000000000000000003.json"
+}
