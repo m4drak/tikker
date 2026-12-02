@@ -171,7 +171,12 @@ func (c Capabilities) Fits(enc domain.Encoding, segments int) bool {
 // ChannelRef addresses one modem port of the connector's device.
 type ChannelRef struct {
 	ChannelID domain.ID // for logging and correlation only
-	Port      string    // RouterOS interface name, e.g. "lte1"
+	Port      string    // RouterOS interface ("lte1") or serial port ("usb2") name
+	// ModemChannel is the serial channel of a USB modem to send and receive
+	// on, or nil for the device default (domain.Channel.ModemChannel).
+	// Connectors that do not support serial ports reject a non-nil value
+	// with a Permanent error.
+	ModemChannel *int
 }
 
 // OutboundSMS is a message to send. Body is already transliterated and
@@ -244,6 +249,11 @@ type ChannelHealth struct {
 	Operator     string
 	Technology   string         // e.g. "LTE", "5G NSA"
 	Signal       *domain.Signal // nil when not reported
+	// RegistrationUnknown is set when the port cannot report network
+	// registration at all (a serial modem without info queries, ADR 0005).
+	// Registered, Registration, Operator, Technology and Signal are then
+	// zero, and a Running port counts as healthy.
+	RegistrationUnknown bool
 }
 
 // DeviceProbe is the result of [Connector.Probe].
@@ -261,8 +271,34 @@ type TLSInfo struct {
 	PeerFingerprint string // SHA-256 of the leaf certificate, "AB:CD:..." form
 }
 
+// PortKind is the kind of a modem port.
+type PortKind string
+
+// Port kinds.
+const (
+	PortLTE    PortKind = "lte"    // /interface lte
+	PortSerial PortKind = "serial" // /port, a USB modem driven over serial channels (ADR 0005)
+)
+
 // PortInfo describes a modem port found by Probe.
 type PortInfo struct {
-	Port   string // interface name, e.g. "lte1"
+	Port   string   // interface or serial port name, e.g. "lte1", "usb2"
+	Kind   PortKind // empty is treated as PortLTE
 	Health ChannelHealth
+	// Serial is set for PortSerial only.
+	Serial *SerialPortInfo
+}
+
+// SerialPortInfo describes a serial modem port (RouterOS /port and the
+// /interface ppp-client bound to it). Unknown numbers are nil.
+type SerialPortInfo struct {
+	Channels *int   // number of serial channels of the port
+	UsedBy   string // RouterOS "used-by", e.g. "PPP <ppp-out1>"; empty when free
+	// PPPClient is the name of the ppp-client using the port, empty if none.
+	PPPClient        string
+	PPPDisabled      bool
+	DataChannel      *int // ppp-client data-channel
+	InfoChannel      *int // ppp-client info-channel
+	SMSChannel       *int // /tool sms channel when /tool sms port is this port
+	SuggestedChannel *int // lowest channel that is neither data nor info channel; nil if none
 }

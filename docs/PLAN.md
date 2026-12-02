@@ -413,7 +413,8 @@ T60 ─► T67 (szkic) ─────────┴─► T67 (finalizacja) ; 
 
 #### T65 – Przekazanie kanału modemu i klasyfikacja zdrowia
 - **Wynik:** `ModemChannel` w każdym `connector.ChannelRef` (`queue`, `health`, `inbox`); `health.classify`:
-  `Running && RegistrationUnknown` → `ok` (bez operatora i sygnału).
+  `Running && RegistrationUnknown` → `ok` (bez operatora i sygnału).; konektor `agent` odrzuca `ModemChannel != nil`
+  błędem `Permanent` (ADR 0005 pkt 7).
 - **Kryteria:** testy tabelaryczne `classify`; test, że worker, poller i health checker przekazują kanał modemu.
 - **Zależności:** T61. **Poziom:** L1. **Model:** Claude Haiku. **Alternatywa:** DeepSeek V4 Flash @ Hermes.
 

@@ -259,6 +259,7 @@ type testResultDTO struct {
 	BoardName       *string       `json:"board_name"`
 	TLS             *testTLSDTO   `json:"tls"`
 	LTEPorts        []testPortDTO `json:"lte_ports"`
+	SerialPorts     []any         `json:"serial_ports"` // schema SerialPort; filled by T64 (ADR 0005)
 	Error           *testErrorDTO `json:"error"`
 }
 
@@ -277,7 +278,7 @@ func (a *API) testDevice(w http.ResponseWriter, r *http.Request, _ auth.Principa
 		return fmt.Errorf("test device: %w", err)
 	}
 	res := testResultDTO{
-		OK: tr.OK, CheckedAt: formatTime(tr.CheckedAt), LTEPorts: []testPortDTO{},
+		OK: tr.OK, CheckedAt: formatTime(tr.CheckedAt), LTEPorts: []testPortDTO{}, SerialPorts: []any{},
 		RouterOSVersion: nullableString(tr.RouterOSVersion), BoardName: nullableString(tr.BoardName),
 	}
 	if tr.Latency != nil {

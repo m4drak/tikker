@@ -279,7 +279,7 @@ func (h *Hub) handleCheckin(w http.ResponseWriter, r *http.Request, s *session) 
 		checkLen(&v, f+"/registration", p.Registration, maxInfoLen, false)
 		checkLen(&v, f+"/operator", p.Operator, maxInfoLen, false)
 		checkLen(&v, f+"/technology", p.Technology, maxInfoLen, false)
-		rep.ports = append(rep.ports, connector.PortInfo{Port: p.Port, Health: p.health(now)})
+		rep.ports = append(rep.ports, connector.PortInfo{Port: p.Port, Kind: connector.PortLTE, Health: p.health(now)})
 	}
 	if v.write(w, r) {
 		return

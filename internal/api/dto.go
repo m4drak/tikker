@@ -78,6 +78,7 @@ type channelDTO struct {
 	ID            string     `json:"id"`
 	DeviceID      string     `json:"device_id"`
 	Port          string     `json:"port"`
+	ModemChannel  *int       `json:"modem_channel"`
 	Name          string     `json:"name"`
 	Tags          []string   `json:"tags"`
 	RatePerMin    int        `json:"rate_per_min"`
@@ -110,7 +111,7 @@ func toChannelDTO(c domain.Channel, deviceEnabled bool, queueDepth int) channelD
 		reason = ""
 	}
 	return channelDTO{
-		ID: string(c.ID), DeviceID: string(c.DeviceID), Port: c.Port, Name: c.Name, Tags: append([]string{}, c.Tags...),
+		ID: string(c.ID), DeviceID: string(c.DeviceID), Port: c.Port, ModemChannel: cloneInt(c.ModemChannel), Name: c.Name, Tags: append([]string{}, c.Tags...),
 		RatePerMin: c.RatePerMin, MaxSegments: c.MaxSegments, Transliterate: c.Transliterate, Enabled: c.Enabled,
 		State: string(state), StateReason: nullableString(reason), LastHealthAt: nullableTime(c.LastHealthAt),
 		Signal: toSignalDTO(c.Signal), Operator: nullableString(c.Operator), QueueDepth: queueDepth,
@@ -197,4 +198,13 @@ type userDTO struct {
 
 func toUserDTO(u domain.User) userDTO {
 	return userDTO{ID: string(u.ID), Username: u.Username, Role: string(u.Role), Disabled: u.Disabled, CreatedAt: formatTime(u.CreatedAt)}
+}
+
+// cloneInt copies an optional number so that a DTO never aliases domain data.
+func cloneInt(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }

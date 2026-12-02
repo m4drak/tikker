@@ -99,7 +99,7 @@ func (c *Conn) probe(ctx context.Context) (connector.DeviceProbe, error) {
 			// is listed with what is known.
 			c.log.Warn("probe: lte monitor failed", slog.String("port", it.name), slog.Any("error", err))
 		}
-		p.Ports = append(p.Ports, connector.PortInfo{Port: it.name, Health: h})
+		p.Ports = append(p.Ports, connector.PortInfo{Port: it.name, Kind: connector.PortLTE, Health: h})
 	}
 	return p, nil
 }
