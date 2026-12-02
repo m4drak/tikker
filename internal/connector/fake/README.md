@@ -37,6 +37,9 @@ i przypinania odcisku.
 | `/rest/tool/sms` | GET | ustawienia (`port`, `receive-enabled`, `auto-erase`, ...; wartości logiczne jako napisy `"true"`/`"false"`) |
 | `/rest/interface/lte` | GET | lista interfejsów (po jednym na port) |
 | `/rest/interface/lte/monitor` | POST `{"numbers":"lte1","once":true}` | jednoelementowa tablica: `registration-status`, `current-operator`, `rssi`, `rsrp`, `rsrq`, `sinr`, ... Bez `once` żądanie wisi do limitu sesji (400 `Session closed`) |
+| `/rest/port` | GET | porty szeregowe (modemy USB): `.id`, `name`, `channels`, `used-by` (`PPP <ppp-out1>` albo pusty), `inactive`, `device`; wszystkie wartości jako napisy (T62) |
+| `/rest/interface/ppp-client` | GET | klienci PPP: `.id`, `name`, `port`, `data-channel`, `info-channel`, `disabled`, `running`, `apn` |
+| `/rest/interface/ppp-client/info` | POST `{"numbers":"ppp-out1","once":true}` | jednoelementowa tablica: `status`, `manufacturer`, `model`, `current-operator`, `access-technology`, `signal-strength` (np. `-73dBm`). Błąd (`SetSerialInfoError`) lub opóźnienie (`SetSerialInfoDelay`; od limitu sesji: 400 `Session closed`); bez `once` żądanie wisi |
 | `/rest/system/resource` | GET | `version`, `board-name`, `architecture-name`, ... |
 | `/rest/system/routerboard` | GET | `model`, `serial-number`, firmware |
 
@@ -53,6 +56,43 @@ Uwierzytelnianie: basic auth. Zły login lub brak polityki `rest-api` daje 401, 
 - limit sesji REST 60 s (`Options.SessionTimeout`): wysyłka dłuższa kończy się 400 `Session closed`, a SMS i tak jest zapisany
   w rejestrze jako `Ambiguous`;
 - brak rejestracji w sieci (`SetLTE`) daje 500 `failure: not registered to network`.
+
+## Modemy szeregowe USB (T62, ADR 0005)
+
+Nazwy pól i komunikaty błędów tych endpointów są stałymi w `serial.go` oznaczonymi `ASSUMPTION(T68)` (niezweryfikowane na
+sprzęcie). `/tool/sms/send` przyjmuje opcjonalny argument `channel` (napis, jak wysyła REST RouterOS, lub liczba JSON); port
+wysyłki może być interfejsem LTE albo portem szeregowym. Dla portu szeregowego:
+
+- nieistniejący port: 400 `input does not match any value of port` (jak dla nieznanego portu LTE);
+- kanał poza `0..channels-1`: 400 `input does not match any value of channel`;
+- kanał danych włączonego (nie `disabled`) `ppp-client` na tym porcie: 400 `failure: channel is busy`;
+- port `inactive`: 500 `failure: modem is not responding`;
+- bez `channel` obowiązuje kanał domyślny z `/tool sms` (`Settings.Channel`, pole `channel` odpowiedzi `GET /rest/tool/sms`).
+
+Rejestr wysłanych (`SentMessage.Channel *int`, `/_fake/sent` pole `channel`) zapisuje jawnie podany kanał (nil, gdy go nie było).
+Rejestracja w sieci nie dotyczy portów szeregowych.
+
+```go
+srv := fake.New(fake.Options{Serial: []fake.SerialState{
+    fake.SerialState{Name: "usb2", Channels: 3}.WithPPP(0, 1), // ppp-client: data-channel=0, info-channel=1
+    {Name: "usb3", Channels: 2},                               // modem bez ppp-client
+}})
+srv.SetReceivePort("usb2", 2)          // /tool sms: port=usb2 channel=2
+srv.SetSerialInactive("usb2", true)    // modem odłączony
+srv.SetPPPDisabled("usb2", true)       // kanał danych wolny
+srv.SetSerialInfoError("usb2", "failure: no response")
+```
+
+| Metoda | Działanie |
+|---|---|
+| `Options.Serial []SerialState` | modemy obecne od początku i po `Reset()` (domyślnie 3 kanały, przykładowe dane `info`) |
+| `AddSerial(SerialState) error` | dodaje modem w trakcie testu (znika po `Reset()`); błąd dla duplikatu lub nazwy portu LTE |
+| `SerialState.WithPPP(data, info)` | kopia z włączonym, działającym `ppp-client` (nazwa `ppp-outN`) |
+| `SetSerial(port, func(*SerialState)) bool`, `Serial(port)` | dowolna edycja i odczyt kopii |
+| `SetSerialInactive(port, bool)`, `SetPPPRunning(port, bool)`, `SetPPPDisabled(port, bool)` | `inactive` portu, `running` i `disabled` klienta PPP |
+| `SetSerialInfoError(port, detail)`, `SetSerialInfoDelay(port, d)` | `ppp-client info` kończy się 500 / jest wolne |
+| `SetReceivePort(port, channel) bool` | port i kanał odbiorczy `/tool sms` (LTE lub szeregowy) |
+| `EndpointPort`, `EndpointPPPClient`, `EndpointPPPInfo` | nazwy endpointów dla `FailNext` i liczników |
 
 ## API sterowania (Go, bezpieczne wątkowo)
 
@@ -108,7 +148,8 @@ go run ./cmd/fake-routeros -tls -tls-hosts router.local   # wypisuje odcisk SHA-
 ```
 
 Flagi: `-listen`, `-user`, `-password`, `-ports`, `-tls`, `-tls-hosts`, `-lenient`, `-control`, `-send-delay`,
-`-session-timeout`, `-inbox-limit`, `-auto-erase`. Certyfikat TLS jest samopodpisany (ECDSA P-256); w logu pojawia się
+`-session-timeout`, `-inbox-limit`, `-auto-erase`, `-serial` (np. `-serial usb2:3:0:1,usb3:2`: `nazwa:kanały[:data:info]`,
+z parą data/info dodawany jest włączony `ppp-client`). Certyfikat TLS jest samopodpisany (ECDSA P-256); w logu pojawia się
 odcisk w postaci `AB:CD:...` i zwykłym hexem, do wpisania w konfiguracji urządzenia (`tls_mode=fingerprint`).
 
 ### Endpoint sterujący `/_fake/` (tylko z `-control`)
@@ -126,11 +167,22 @@ curl -X POST localhost:8080/_fake/fail -d '{"endpoint":"send","status":503,"deta
 curl -X DELETE localhost:8080/_fake/fail                       # wyczyść błędy
 curl -X POST localhost:8080/_fake/config -d '{"send_delay_ms":2000,"lenient":true,"inbox_limit":3,"auto_erase":false}'
 curl -X POST localhost:8080/_fake/lte -d '{"port":"lte1","registration":"searching","no_signal":true}'
+# modem szeregowy: dodanie (z "channels"), potem edycja; ppp: name,data_channel,info_channel,disabled,running,apn
+curl -X POST localhost:8080/_fake/serial -d '{"port":"usb2","channels":3,"ppp":{"data_channel":0,"info_channel":1}}'
+curl -X POST localhost:8080/_fake/serial -d '{"port":"usb2","inactive":true,"info_error":"failure: no response","ppp":{"running":false}}'
+curl -X POST localhost:8080/_fake/serial -d '{"port":"usb2","remove_ppp":true,"info_delay_ms":500}'
+curl -X POST localhost:8080/_fake/config -d '{"sms_port":"usb2","sms_channel":2}'   # port i kanał odbiorczy /tool sms
 curl localhost:8080/_fake/sent       # rejestr wysłanych
 curl localhost:8080/_fake/inbox      # skrzynka
 curl localhost:8080/_fake/requests   # liczniki per endpoint
 curl -X POST localhost:8080/_fake/reset
 ```
+
+## Założenia do poprawy po T68
+
+Szukaj `ASSUMPTION(T68)` w `serial.go`: nazwy pól `/port` i `/interface/ppp-client`, format `used-by`, pola i wartości `info`
+(`signal-strength` jako `-73dBm`), `info` bez `once`, a także status i treść błędów wysyłki na kanale danych aktywnego
+`ppp-client`, poza zakresem kanałów i na nieaktywnym porcie oraz przyjmowanie `channel` jako napisu i liczby.
 
 ## Założenia do poprawy po T00
 

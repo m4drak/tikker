@@ -23,8 +23,10 @@ const ControlPrefix = "/_fake/"
 //	                        or {"raw":{"phone","timestamp_text","type","message","pdu","port"}}
 //	POST   /_fake/fail      {"endpoint","kind":"http|drop|hang","status","message","detail","count","accepted","delay_ms"}
 //	DELETE /_fake/fail      clear faults
-//	POST   /_fake/config    {"send_delay_ms","session_timeout_ms","lenient","inbox_limit","auto_erase","rest_api","api"}
+//	POST   /_fake/config    {"send_delay_ms","session_timeout_ms","lenient","inbox_limit","auto_erase","rest_api","api","sms_port","sms_channel"}
 //	POST   /_fake/lte       {"port","registration","operator","access_technology","running","signal":{...},"no_signal"}
+//	POST   /_fake/serial    {"port","channels","device","inactive","remove_ppp","ppp":{"name","data_channel","info_channel","disabled","running","apn"},
+//	                        "info":{...},"info_error","info_delay_ms"}: adds the serial port when "channels" is given and it is unknown, else edits it
 //	GET    /_fake/sent      accepted sends
 //	GET    /_fake/inbox     stored inbox
 //	GET    /_fake/requests  per-endpoint counters
@@ -62,6 +64,8 @@ func (s *Server) serveControl(w http.ResponseWriter, r *http.Request) {
 		s.ctlConfig(w, r)
 	case name == "lte" && r.Method == http.MethodPost:
 		s.ctlLTE(w, r)
+	case name == "serial" && r.Method == http.MethodPost:
+		s.ctlSerial(w, r)
 	case name == "sent" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, s.ctlSent())
 	case name == "inbox" && r.Method == http.MethodGet:
@@ -188,17 +192,26 @@ func (s *Server) ctlFail(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) ctlConfig(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		SendDelayMS      *int  `json:"send_delay_ms"`
-		SessionTimeoutMS *int  `json:"session_timeout_ms"`
-		Lenient          *bool `json:"lenient"`
-		InboxLimit       *int  `json:"inbox_limit"`
-		AutoErase        *bool `json:"auto_erase"`
-		RESTAPI          *bool `json:"rest_api"`
-		API              *bool `json:"api"`
+		SendDelayMS      *int    `json:"send_delay_ms"`
+		SessionTimeoutMS *int    `json:"session_timeout_ms"`
+		Lenient          *bool   `json:"lenient"`
+		InboxLimit       *int    `json:"inbox_limit"`
+		AutoErase        *bool   `json:"auto_erase"`
+		RESTAPI          *bool   `json:"rest_api"`
+		API              *bool   `json:"api"`
+		SMSPort          *string `json:"sms_port"`
+		SMSChannel       *int    `json:"sms_channel"`
 	}
 	if err := ctlDecode(r, &req); err != nil {
 		ctlErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if req.SMSPort != nil && !s.SetReceivePort(*req.SMSPort, s.Settings().Channel) {
+		ctlErr(w, http.StatusBadRequest, "unknown sms_port")
+		return
+	}
+	if req.SMSChannel != nil {
+		s.SetSettings(func(st *Settings) { st.Channel = *req.SMSChannel })
 	}
 	if req.SendDelayMS != nil {
 		s.SetSendDelay(time.Duration(*req.SendDelayMS) * time.Millisecond)
@@ -279,6 +292,7 @@ type sentJSON struct {
 	PhoneNumber string    `json:"phone_number"`
 	Message     string    `json:"message"`
 	Type        string    `json:"type,omitempty"`
+	Channel     *int      `json:"channel,omitempty"`
 	Septets     int       `json:"septets"`
 	ReceivedAt  time.Time `json:"received_at"`
 	StartedAt   time.Time `json:"started_at"`
@@ -315,4 +329,107 @@ func (s *Server) ctlInbox() []inboxCtlJSON {
 		})
 	}
 	return out
+}
+
+func (s *Server) ctlSerial(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Port        string  `json:"port"`
+		Channels    *int    `json:"channels"`
+		Device      *string `json:"device"`
+		Inactive    *bool   `json:"inactive"`
+		RemovePPP   bool    `json:"remove_ppp"`
+		InfoError   *string `json:"info_error"`
+		InfoDelayMS *int    `json:"info_delay_ms"`
+		PPP         *struct {
+			Name        *string `json:"name"`
+			DataChannel *int    `json:"data_channel"`
+			InfoChannel *int    `json:"info_channel"`
+			Disabled    *bool   `json:"disabled"`
+			Running     *bool   `json:"running"`
+			APN         *string `json:"apn"`
+		} `json:"ppp"`
+		Info *struct {
+			Status           *string `json:"status"`
+			Manufacturer     *string `json:"manufacturer"`
+			Model            *string `json:"model"`
+			Operator         *string `json:"operator"`
+			AccessTechnology *string `json:"access_technology"`
+			Signal           *int    `json:"signal"`
+		} `json:"info"`
+	}
+	if err := ctlDecode(r, &req); err != nil {
+		ctlErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.Port == "" {
+		ctlErr(w, http.StatusBadRequest, "port required")
+		return
+	}
+	if _, known := s.Serial(req.Port); !known {
+		if req.Channels == nil {
+			ctlErr(w, http.StatusBadRequest, "unknown serial port (give channels to add it)")
+			return
+		}
+		if err := s.AddSerial(SerialState{Name: req.Port, Channels: *req.Channels}); err != nil {
+			ctlErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	} else if req.Channels != nil {
+		s.SetSerial(req.Port, func(st *SerialState) { st.Channels = *req.Channels })
+	}
+	s.SetSerial(req.Port, func(st *SerialState) {
+		if req.Device != nil {
+			st.Device = *req.Device
+		}
+		if req.Inactive != nil {
+			st.Inactive = *req.Inactive
+		}
+		if req.InfoError != nil {
+			st.InfoError = *req.InfoError
+		}
+		if req.InfoDelayMS != nil {
+			st.InfoDelay = time.Duration(*req.InfoDelayMS) * time.Millisecond
+		}
+		if req.RemovePPP {
+			st.PPP = nil
+		}
+		if p := req.PPP; p != nil {
+			if st.PPP == nil {
+				st.PPP = &PPPClient{Name: "ppp-out1", Running: true, APN: "internet"}
+			}
+			if p.Name != nil {
+				st.PPP.Name = *p.Name
+			}
+			if p.DataChannel != nil {
+				st.PPP.DataChannel = *p.DataChannel
+			}
+			if p.InfoChannel != nil {
+				st.PPP.InfoChannel = *p.InfoChannel
+			}
+			if p.Disabled != nil {
+				st.PPP.Disabled = *p.Disabled
+			}
+			if p.Running != nil {
+				st.PPP.Running = *p.Running
+			}
+			if p.APN != nil {
+				st.PPP.APN = *p.APN
+			}
+		}
+		if i := req.Info; i != nil {
+			for _, f := range []struct {
+				dst *string
+				src *string
+			}{{&st.Info.Status, i.Status}, {&st.Info.Manufacturer, i.Manufacturer}, {&st.Info.Model, i.Model},
+				{&st.Info.Operator, i.Operator}, {&st.Info.AccessTechnology, i.AccessTechnology}} {
+				if f.src != nil {
+					*f.dst = *f.src
+				}
+			}
+			if i.Signal != nil {
+				st.Info.Signal = *i.Signal
+			}
+		}
+	})
+	w.WriteHeader(http.StatusNoContent)
 }
