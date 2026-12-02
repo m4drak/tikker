@@ -102,6 +102,94 @@ Disabling a channel with the switch in the panel takes precedence over the healt
 > assumptions come from research (`ASSUMPTION(T00)`) and have not yet been confirmed on hardware. Check them on your
 > model before running in production.
 
+### USB modem on a serial port (ppp-client)
+
+This section applies to routers without a built-in LTE modem (for example hEX) with a USB modem attached, for
+example a Huawei E3372 in "stick" (serial) mode. The decision and its rationale: [ADR 0005](adr/0005-modemy-szeregowe.md).
+
+> **Verification.** This support has not yet been tested on hardware. Items marked **[WERYFIKACJA T68]** must be confirmed on your own modem before production use. Measurement list:
+> [t00-checklist.md](research/t00-checklist.md), section 10 (Polish document).
+
+**When this applies.** The router has no `lte` interface (`/interface lte print` does not show the modem), and the USB
+modem appears in `/port` as a serial port, for example `usb2`, with several channels (tty). The data connection is
+set up by `/interface ppp-client`. SMS messages go through `/tool sms` with `port=usb2` and a channel number other than
+the data channel.
+
+**HiLink modems are not supported.** In HiLink mode the modem acts as a small router with its own web panel. RouterOS
+sees it as an ethernet interface and gets an address from it over DHCP, and it has no access to SMS messages. If the
+modem does not appear in `/port print` after you plug it in, and a new ethernet interface appears instead, the modem
+is in HiLink mode. Switch it to serial (stick) mode according to its documentation.
+
+**RouterOS configuration.** In the router console (the same names apply in REST):
+
+```routeros
+# 1. Modem port and its number of channels
+/port print detail
+# look for the usbN port; number of channels in the channels field [WERYFIKACJA T68]
+
+# 2. PPP client on this port: data channel and info channel
+/interface ppp-client print detail
+# example: data-channel=0 info-channel=1
+
+# 3. SMS channel: different from data-channel and info-channel (example: the modem has 3 channels, SMS on channel 2)
+/tool sms set port=usb2 channel=2 receive-enabled=yes
+```
+
+Rules:
+
+- The SMS channel (`channel` in `/tool sms`) must differ from the `data-channel` of an **enabled** `ppp-client` on
+  this port. Otherwise tikker marks the channel `down` (error `ErrModemChannelConflict`). The conflict applies only to
+  an enabled client.
+- If the modem has **one** channel, SMS and the PPP session cannot run on it at the same time [WERYFIKACJA T68]. In
+  that case disable the `ppp-client` (`/interface ppp-client disable`) and send SMS messages through the modem without
+  data.
+- `/tool sms` has one inbox and one receiving port. Receiving works on the channel set in `/tool sms`, so the tikker
+  channel that should receive SMS messages must have `modem_channel` equal to `channel` in `/tool sms`. Otherwise it
+  gets an empty inbox list.
+
+**Configuration in tikker.** Add the device and run **Test**. The result contains a serial ports section
+(`serial_ports`): the port name, number of channels, what the port is used by (`used_by`), the linked `ppp-client`
+with its data and info channels, and a suggested SMS channel. The suggested channel avoids both the data and the info
+channel.
+
+Add the channel as any other (section 3, "Adding a channel"), with port `usb2` and the `modem_channel` field. The
+`modem_channel` field is the modem channel number, 0–15. `null` means the default channel from `/tool sms`. For an
+LTE port (`lte1`) the field must be `null`. The API does not check the port kind: a wrong configuration shows up as the
+channel state.
+
+```sh
+TIKKER_URL=https://sms.example.com/api/v1
+TOKEN='tkr_xxxxxxxx_yyyyyyyy'   # token with the admin scope (section 6)
+
+curl -sS -X POST "$TIKKER_URL/channels" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"device_id":"01M892CBQGHA3FGHBEPHY2KDRX","port":"usb2","modem_channel":2,"name":"USB modem"}'
+# -> 201 Created, Location: /api/v1/channels/{id}
+```
+
+**State of a serial channel.**
+
+- `ok` means the port exists and there is no channel conflict. It does **not** mean the modem is registered in the
+  operator's network. Without `ppp-client info` tikker does not read registration, so the panel shows no signal and no
+  operator for such a channel: the `signal` and `operator` fields in the API response are empty.
+- `down` with a reason (`state_reason`) means a configuration error: `modem_channel` set on an LTE port, or the SMS
+  channel equal to the data channel of an enabled `ppp-client`.
+- The PPP session state (`running`) does not affect the SMS channel state. SMS messages work without a data session. A
+  disabled `ppp-client` does not cause an error.
+- Network problems show up only when sending, as on any other channel.
+
+**Limitations.**
+
+- GSM-7 only and one segment, as for an LTE port in the `routeros-rest` connector. This limit comes from
+  `/tool sms send`, not from the modem. Polish letters require transliteration on the channel (section 4).
+- The `agent` connector does not support serial ports. Sending, receiving and health of a channel with `modem_channel`
+  end with a permanent error (`permanent`) until separate support is added.
+- Not yet known on hardware [WERYFIKACJA T68]: the format of the `/port` and `ppp-client` fields in the REST API,
+  whether `channel` in `/tool/sms/send` is accepted as a number or a string, the error when sending on the data channel,
+  the effect of `ppp-client info` on the PPP session (which is why operator and signal checks are disabled by default),
+  the behaviour of `/tool sms` after the modem is unplugged, and receiving SMS messages on a serial channel.
+
 ## 4. Sending SMS messages
 
 ### Panel
