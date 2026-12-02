@@ -16,16 +16,19 @@ type Endpoint string
 // FailNext.
 const (
 	EndpointAny         Endpoint = "*"
-	EndpointSend        Endpoint = "send"         // POST /rest/tool/sms/send
-	EndpointInbox       Endpoint = "inbox"        // GET /rest/tool/sms/inbox
-	EndpointInboxDelete Endpoint = "inbox.delete" // DELETE /rest/tool/sms/inbox/{id}
-	EndpointInboxRemove Endpoint = "inbox.remove" // POST /rest/tool/sms/inbox/remove
-	EndpointSettings    Endpoint = "settings"     // GET /rest/tool/sms
-	EndpointLTE         Endpoint = "lte"          // GET /rest/interface/lte
-	EndpointLTEMonitor  Endpoint = "lte.monitor"  // POST /rest/interface/lte/monitor
-	EndpointResource    Endpoint = "resource"     // GET /rest/system/resource
-	EndpointRouterboard Endpoint = "routerboard"  // GET /rest/system/routerboard
-	EndpointUnknown     Endpoint = "unknown"      // anything else under /rest
+	EndpointSend        Endpoint = "send"            // POST /rest/tool/sms/send
+	EndpointInbox       Endpoint = "inbox"           // GET /rest/tool/sms/inbox
+	EndpointInboxDelete Endpoint = "inbox.delete"    // DELETE /rest/tool/sms/inbox/{id}
+	EndpointInboxRemove Endpoint = "inbox.remove"    // POST /rest/tool/sms/inbox/remove
+	EndpointSettings    Endpoint = "settings"        // GET /rest/tool/sms
+	EndpointLTE         Endpoint = "lte"             // GET /rest/interface/lte
+	EndpointLTEMonitor  Endpoint = "lte.monitor"     // POST /rest/interface/lte/monitor
+	EndpointResource    Endpoint = "resource"        // GET /rest/system/resource
+	EndpointRouterboard Endpoint = "routerboard"     // GET /rest/system/routerboard
+	EndpointPort        Endpoint = "port"            // GET /rest/port
+	EndpointPPPClient   Endpoint = "ppp-client"      // GET /rest/interface/ppp-client
+	EndpointPPPInfo     Endpoint = "ppp-client.info" // POST /rest/interface/ppp-client/info
+	EndpointUnknown     Endpoint = "unknown"         // anything else under /rest
 )
 
 // FaultKind is how a Fault misbehaves.

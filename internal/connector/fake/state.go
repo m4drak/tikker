@@ -85,6 +85,9 @@ type SentMessage struct {
 	Message     string
 	// Type is the optional "type" argument (e.g. "class-0").
 	Type string
+	// Channel is the explicit "channel" argument, nil when the send did not
+	// carry one (device default).
+	Channel *int
 	// Septets is the GSM-7 length of Message (0 if not representable).
 	Septets int
 	// ReceivedAt is when the request arrived; StartedAt when it got the
@@ -258,7 +261,7 @@ func (s *Server) portOrDefault(p string) (string, error) {
 	if p == "" {
 		return s.opts.Ports[0], nil
 	}
-	if _, ok := s.portSem[p]; !ok {
+	if !s.hasPort(p) {
 		return "", fmt.Errorf("fake: unknown port %q", p)
 	}
 	return p, nil
@@ -308,4 +311,10 @@ func displayText(text string, enc Encoding) string {
 		oct = append(oct, byte(u>>8), byte(u))
 	}
 	return gsm7Decode(oct)
+}
+
+func (s *Server) hasPort(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.isPortLocked(name)
 }
