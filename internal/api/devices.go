@@ -245,6 +245,41 @@ type testPortDTO struct {
 	ChannelID    *string    `json:"channel_id"`
 }
 
+type pppClientDTO struct {
+	Name     string `json:"name"`
+	Disabled bool   `json:"disabled"`
+}
+
+// serialPortDTO is schema SerialPort.
+type serialPortDTO struct {
+	Port             string        `json:"port"`
+	Running          bool          `json:"running"`
+	Channels         *int          `json:"channels"`
+	UsedBy           *string       `json:"used_by"`
+	PPPClient        *pppClientDTO `json:"ppp_client"`
+	DataChannel      *int          `json:"data_channel"`
+	InfoChannel      *int          `json:"info_channel"`
+	SMSChannel       *int          `json:"sms_channel"`
+	SuggestedChannel *int          `json:"suggested_channel"`
+	ChannelID        *string       `json:"channel_id"`
+}
+
+func toSerialPortDTO(p admin.TestSerialPort) serialPortDTO {
+	d := serialPortDTO{
+		Port: p.Port, Running: p.Running, Channels: cloneInt(p.Channels), UsedBy: nullableString(p.UsedBy),
+		DataChannel: cloneInt(p.DataChannel), InfoChannel: cloneInt(p.InfoChannel),
+		SMSChannel: cloneInt(p.SMSChannel), SuggestedChannel: cloneInt(p.SuggestedChannel),
+	}
+	if p.PPPClient != "" {
+		d.PPPClient = &pppClientDTO{Name: p.PPPClient, Disabled: p.PPPDisabled}
+	}
+	if p.ChannelID != "" {
+		cid := string(p.ChannelID)
+		d.ChannelID = &cid
+	}
+	return d
+}
+
 type testErrorDTO struct {
 	Code   string `json:"code"`
 	Detail string `json:"detail"`
@@ -252,15 +287,15 @@ type testErrorDTO struct {
 
 // testResultDTO is schema DeviceTestResult.
 type testResultDTO struct {
-	OK              bool          `json:"ok"`
-	CheckedAt       string        `json:"checked_at"`
-	LatencyMS       *int64        `json:"latency_ms"`
-	RouterOSVersion *string       `json:"routeros_version"`
-	BoardName       *string       `json:"board_name"`
-	TLS             *testTLSDTO   `json:"tls"`
-	LTEPorts        []testPortDTO `json:"lte_ports"`
-	SerialPorts     []any         `json:"serial_ports"` // schema SerialPort; filled by T64 (ADR 0005)
-	Error           *testErrorDTO `json:"error"`
+	OK              bool            `json:"ok"`
+	CheckedAt       string          `json:"checked_at"`
+	LatencyMS       *int64          `json:"latency_ms"`
+	RouterOSVersion *string         `json:"routeros_version"`
+	BoardName       *string         `json:"board_name"`
+	TLS             *testTLSDTO     `json:"tls"`
+	LTEPorts        []testPortDTO   `json:"lte_ports"`
+	SerialPorts     []serialPortDTO `json:"serial_ports"`
+	Error           *testErrorDTO   `json:"error"`
 }
 
 // testDevice implements POST /devices/{id}/test. A failed test is a 200 with
@@ -278,7 +313,7 @@ func (a *API) testDevice(w http.ResponseWriter, r *http.Request, _ auth.Principa
 		return fmt.Errorf("test device: %w", err)
 	}
 	res := testResultDTO{
-		OK: tr.OK, CheckedAt: formatTime(tr.CheckedAt), LTEPorts: []testPortDTO{}, SerialPorts: []any{},
+		OK: tr.OK, CheckedAt: formatTime(tr.CheckedAt), LTEPorts: []testPortDTO{}, SerialPorts: []serialPortDTO{},
 		RouterOSVersion: nullableString(tr.RouterOSVersion), BoardName: nullableString(tr.BoardName),
 	}
 	if tr.Latency != nil {
@@ -298,6 +333,9 @@ func (a *API) testDevice(w http.ResponseWriter, r *http.Request, _ auth.Principa
 			pd.ChannelID = &cid
 		}
 		res.LTEPorts = append(res.LTEPorts, pd)
+	}
+	for _, sp := range tr.SerialPorts {
+		res.SerialPorts = append(res.SerialPorts, toSerialPortDTO(sp))
 	}
 	if tr.Error != nil {
 		res.Error = &testErrorDTO{Code: string(tr.Error.Code), Detail: tr.Error.Detail}

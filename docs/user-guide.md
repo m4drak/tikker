@@ -87,6 +87,7 @@ Domyślne wartości:
 |---|---|---|---|
 | `rate_per_min` | 6 | 1–600 | Limit wysyłki kanału. Nadmiar czeka w kolejce; to nie jest błąd `429`. |
 | `max_segments` | 3 | 1–10 | Maksymalna liczba segmentów jednej wiadomości. Działa razem z możliwościami konektora. |
+| `modem_channel` | `null` | 0–15 lub `null` | Numer kanału (tty) modemu USB używany do SMS; `null` to kanał domyślny routera (`/tool sms channel`). W `PATCH` `null` czyści wartość. Tylko dla portów szeregowych (np. `usb2`), nie dla `lte1` (ADR 0005). |
 | `transliterate` | `true` dla konektora bez UCS-2 (`routeros-rest` oraz `agent` przy domyślnym `TIKKER_AGENT_UCS2=false`), `false` dla `agent` z włączonym UCS-2 | – | Zamiana polskich znaków na ASCII przed wysyłką (patrz rozdz. 4). |
 | `tags` | puste | do 16 tagów | Routing: żądanie z `tags` trafia na kanał, który ma **wszystkie** te tagi. |
 

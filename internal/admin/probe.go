@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/m4drak/tikker/internal/connector"
 	"github.com/m4drak/tikker/internal/domain"
 	"github.com/m4drak/tikker/internal/store"
 )
@@ -35,6 +36,22 @@ type TestPort struct {
 	ChannelID    domain.ID // the channel configured for the port, "" if none
 }
 
+// TestSerialPort is a serial modem port (USB modem, ADR 0005) found by the
+// test. Unknown numbers are nil.
+type TestSerialPort struct {
+	Port             string
+	Running          bool
+	Channels         *int
+	UsedBy           string
+	PPPClient        string // name of the ppp-client using the port, "" if none
+	PPPDisabled      bool
+	DataChannel      *int
+	InfoChannel      *int
+	SMSChannel       *int
+	SuggestedChannel *int
+	ChannelID        domain.ID // the channel configured for the port, "" if none
+}
+
 // TestError is the reason a test failed.
 type TestError struct {
 	Code   domain.ErrorCode
@@ -49,7 +66,8 @@ type TestResult struct {
 	RouterOSVersion string
 	BoardName       string
 	TLS             *TestTLS
-	Ports           []TestPort
+	Ports           []TestPort       // LTE ports
+	SerialPorts     []TestSerialPort // serial modem ports
 	Error           *TestError
 }
 
@@ -102,15 +120,27 @@ func (s *Service) TestDevice(ctx context.Context, id domain.ID) (TestResult, err
 		res.TLS = &TestTLS{Mode: string(probe.TLS.Mode), Verified: probe.TLS.Verified,
 			PeerFingerprint: FormatFingerprint(probe.TLS.PeerFingerprint)}
 	}
-	for _, pi := range probe.Ports {
-		pd := TestPort{Port: pi.Port, Running: pi.Health.Running, Operator: pi.Health.Operator,
-			Registration: pi.Health.Registration, Signal: pi.Health.Signal}
+	channelOf := func(port string) domain.ID {
 		for _, c := range chans {
-			if c.Port == pi.Port {
-				pd.ChannelID = c.ID
-				break
+			if c.Port == port {
+				return c.ID
 			}
 		}
+		return ""
+	}
+	for _, pi := range probe.Ports {
+		if pi.Kind == connector.PortSerial {
+			sp := TestSerialPort{Port: pi.Port, Running: pi.Health.Running, ChannelID: channelOf(pi.Port)}
+			if x := pi.Serial; x != nil {
+				sp.Channels, sp.UsedBy, sp.PPPClient, sp.PPPDisabled = x.Channels, x.UsedBy, x.PPPClient, x.PPPDisabled
+				sp.DataChannel, sp.InfoChannel, sp.SMSChannel, sp.SuggestedChannel = x.DataChannel, x.InfoChannel, x.SMSChannel, x.SuggestedChannel
+			}
+			res.SerialPorts = append(res.SerialPorts, sp)
+			continue
+		}
+		pd := TestPort{Port: pi.Port, Running: pi.Health.Running, Operator: pi.Health.Operator,
+			Registration: pi.Health.Registration, Signal: pi.Health.Signal}
+		pd.ChannelID = channelOf(pi.Port)
 		res.Ports = append(res.Ports, pd)
 	}
 	if perr == nil {
