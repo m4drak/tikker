@@ -72,6 +72,9 @@ var (
 	ErrRedelivered = errors.New("command was redelivered")
 	// ErrUnknownPort: the agent did not report the channel's port.
 	ErrUnknownPort = errors.New("port not reported by the agent")
+	// ErrModemChannelUnsupported: the agent connector has no serial modem
+	// channels; a ChannelRef with ModemChannel set is rejected.
+	ErrModemChannelUnsupported = errors.New("agent connector does not support modem channels")
 	// ErrInvalidMessage: the message cannot be sent at all.
 	ErrInvalidMessage = errors.New("invalid message")
 	// ErrTooManyDeletes: too many stored inbox entries wait for the agent

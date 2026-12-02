@@ -64,7 +64,7 @@ func (c *Checker) check(ctx context.Context, id domain.ID) (ChannelStatus, error
 		return st, nil
 	}
 	conn := e.spec.Connector
-	ref := connector.ChannelRef{ChannelID: e.id, Port: e.spec.Channel.Port}
+	ref := connector.ChannelRef{ChannelID: e.id, Port: e.spec.Channel.Port, ModemChannel: e.spec.Channel.ModemChannel}
 	probe := e.authPending
 	c.mu.Unlock()
 
@@ -198,6 +198,10 @@ func classify(h connector.ChannelHealth) obs {
 		o.reason = reasonNoSIM
 	case !h.Running:
 		o.reason = reasonNotRunning
+	case h.RegistrationUnknown:
+		// The port cannot report registration (serial USB modem, ADR 0005);
+		// a running port counts as healthy.
+		o.kind = obsGood
 	case !h.Registered:
 		o.reason = reasonNotRegistered
 		if s := sanitize(reg); s != "" {

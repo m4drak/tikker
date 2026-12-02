@@ -568,3 +568,41 @@ func TestSendReporterTransitions(t *testing.T) {
 		t.Fatalf("reports = %v, want %v", reports, want)
 	}
 }
+
+func TestSendPassesModemChannel(t *testing.T) {
+	two := 2
+	tests := []struct {
+		name  string
+		modem *int
+		want  *int
+	}{
+		{name: "device default", modem: nil, want: nil},
+		{name: "serial channel 2", modem: &two, want: &two},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, envConfig{})
+			conn := newStub(e.clk, nil)
+			s := spec(chA, conn)
+			s.Channel.Port = "usb2"
+			s.Channel.ModemChannel = tt.modem
+			e.d.SetChannels([]ChannelSpec{s})
+			e.start()
+
+			ms := e.enqueue(e.msg("+48600000001"))
+			e.waitStatus(chA, domain.StatusSent, ids(ms)...)
+
+			calls := conn.Calls()
+			if len(calls) != 1 {
+				t.Fatalf("Send calls = %d, want 1", len(calls))
+			}
+			got := calls[0].ModemChannel
+			switch {
+			case tt.want == nil && got != nil:
+				t.Fatalf("ModemChannel = %d, want nil", *got)
+			case tt.want != nil && (got == nil || *got != *tt.want):
+				t.Fatalf("ModemChannel = %v, want %d", got, *tt.want)
+			}
+		})
+	}
+}

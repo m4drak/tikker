@@ -241,7 +241,7 @@ func (w *worker) callSend(s ChannelSpec, m domain.Message, timeout time.Duration
 		case <-finished:
 		}
 	}()
-	res, err := s.Connector.Send(ctx, connector.ChannelRef{ChannelID: w.id, Port: s.Channel.Port},
+	res, err := s.Connector.Send(ctx, connector.ChannelRef{ChannelID: w.id, Port: s.Channel.Port, ModemChannel: s.Channel.ModemChannel},
 		connector.OutboundSMS{MessageID: m.ID, To: m.Peer, Body: m.Body, Encoding: m.Encoding, Segments: m.Segments})
 	close(finished)
 	interrupted := err != nil && w.d.ctx.Err() != nil
