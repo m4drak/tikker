@@ -247,11 +247,11 @@ func (c *Conn) serialHealth(ctx context.Context, ch connector.ChannelRef, sp ser
 
 	if eff != nil {
 		if *eff < 0 || (sp.channels != nil && *eff >= *sp.channels) {
-			return connector.ChannelHealth{}, localError(domain.KindPermanent, opHealth,
+			return connector.ChannelHealth{}, configError(opHealth, domain.CodeModemChannelRange,
 				fmt.Errorf("%w: channel %d, port %q has %s", ErrModemChannelRange, *eff, ch.Port, countText(sp.channels)))
 		}
 		if cl, busy := dataConflict(clients, sp.name, *eff); busy {
-			return connector.ChannelHealth{}, localError(domain.KindPermanent, opHealth,
+			return connector.ChannelHealth{}, configError(opHealth, domain.CodeModemChannelConflict,
 				fmt.Errorf("%w: channel %d of port %q is the data channel of ppp-client %q", ErrModemChannelConflict, *eff, ch.Port, cl.name))
 		}
 	}

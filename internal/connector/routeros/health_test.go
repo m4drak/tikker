@@ -80,7 +80,7 @@ func TestHealthErrors(t *testing.T) {
 		code    domain.ErrorCode
 		is      error
 	}{
-		{name: "unknown port", port: "lte9", kind: domain.KindPermanent, is: ErrUnknownPort},
+		{name: "unknown port", port: "lte9", kind: domain.KindPermanent, code: domain.CodeUnknownPort, is: ErrUnknownPort},
 		{name: "401", prepare: func(e *env) { e.srv.FailNext(fake.EndpointLTE, fake.Unauthorized(), 1) }, kind: domain.KindAuth, code: domain.CodeAuthFailed},
 		{name: "list not an array", prepare: func(e *env) { e.srv.FailNext(fake.EndpointLTE, fake.HTTPError(200, ""), 1) }, kind: domain.KindTransient, code: domain.CodeUnexpectedResponse},
 		{name: "monitor 500", prepare: func(e *env) { e.srv.FailNext(fake.EndpointLTEMonitor, fake.HTTPError(500, ""), 1) }, kind: domain.KindTransient},

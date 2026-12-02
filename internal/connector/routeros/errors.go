@@ -261,3 +261,9 @@ func isTLSError(err error) bool {
 func localError(kind domain.ErrorKind, op string, err error) error {
 	return &domain.ConnectorError{Kind: kind, Op: op, Err: err}
 }
+
+// configError is a Permanent error for a channel misconfiguration (ADR
+// 0005); code becomes the channel's state reason.
+func configError(op string, code domain.ErrorCode, err error) error {
+	return &domain.ConnectorError{Kind: domain.KindPermanent, Op: op, Code: code, Err: err}
+}

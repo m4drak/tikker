@@ -82,7 +82,7 @@ func (c *Conn) health(ctx context.Context, ch connector.ChannelRef) (connector.C
 	for _, it := range ifaces {
 		if it.name == ch.Port {
 			if ch.ModemChannel != nil {
-				return connector.ChannelHealth{}, localError(domain.KindPermanent, opHealth,
+				return connector.ChannelHealth{}, configError(opHealth, domain.CodeModemChannelOnLTE,
 					fmt.Errorf("%w: port %q, channel %d", ErrModemChannelOnLTE, ch.Port, *ch.ModemChannel))
 			}
 			return c.portHealth(ctx, opHealth, it)
@@ -103,7 +103,7 @@ func (c *Conn) health(ctx context.Context, ch connector.ChannelRef) (connector.C
 			return c.serialHealth(ctx, ch, sp)
 		}
 	}
-	return connector.ChannelHealth{}, localError(domain.KindPermanent, opHealth, fmt.Errorf("%w: %q", ErrUnknownPort, ch.Port))
+	return connector.ChannelHealth{}, configError(opHealth, domain.CodeUnknownPort, fmt.Errorf("%w: %q", ErrUnknownPort, ch.Port))
 }
 
 // portHealth reads the monitor of a known interface. A disabled or stopped

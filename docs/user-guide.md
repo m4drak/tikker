@@ -133,7 +133,7 @@ szeregowy zgodnie z jego dokumentacją.
 Zasady:
 
 - Kanał SMS (`channel` w `/tool sms`) musi być różny od `data-channel` **włączonego** `ppp-client` na tym porcie.
-  Inaczej tikker oznaczy kanał jako `down` (błąd `ErrModemChannelConflict`). Konflikt dotyczy tylko włączonego klienta.
+  Inaczej tikker oznaczy kanał jako `down` (powód `modem_channel_conflict`). Konflikt dotyczy tylko włączonego klienta.
 - Jeśli modem ma **jeden** kanał, SMS i sesja PPP nie mogą działać na nim jednocześnie [WERYFIKACJA T68]. Wtedy wyłącz
   `ppp-client` (`/interface ppp-client disable`) i wysyłaj SMS-y bez danych przez ten modem.
 - `/tool sms` ma jedną skrzynkę odbiorczą i jeden port odbiorczy. Odbiór działa na kanale ustawionym w `/tool sms`,
@@ -164,8 +164,11 @@ curl -sS -X POST "$TIKKER_URL/channels" \
 - `ok` znaczy: port istnieje i nie ma konfliktu kanałów. To **nie** znaczy, że modem jest zarejestrowany w sieci
   operatora. Bez `ppp-client info` tikker nie odczytuje rejestracji, więc panel nie pokazuje sygnału ani operatora
   dla takiego kanału: pola `signal` i `operator` w odpowiedzi API są puste.
-- `down` z podanym powodem (`state_reason`) oznacza błąd konfiguracji: `modem_channel` ustawiony na porcie LTE albo
-  kanał SMS równy kanałowi danych włączonego `ppp-client`.
+- `down` z powodem w `state_reason` oznacza błąd konfiguracji:
+  - `health check failed: modem_channel_conflict` – kanał SMS jest kanałem danych włączonego `ppp-client`;
+  - `health check failed: modem_channel_range` – modem nie ma takiego kanału;
+  - `health check failed: modem_channel_on_lte` – `modem_channel` ustawiony dla portu LTE;
+  - `health check failed: unknown_port` – routera nie ma takiego portu (np. modem odłączony od USB).
 - Stan sesji PPP (`running`) nie wpływa na stan kanału SMS. SMS-y działają bez sesji danych. Wyłączony `ppp-client`
   nie powoduje błędu.
 - Problemy z siecią ujawnią się dopiero przy wysyłce, jak na każdym kanale.

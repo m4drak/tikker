@@ -161,10 +161,46 @@ func TestRouterOSUnknownPort(t *testing.T) {
 	bad := r.channel("dev", "lte9", ok)
 	r.hc.SetChannels([]ChannelSpec{spec(r.ch, r.conn), spec(bad, r.conn)})
 	st := r.check(bad.ID)
-	if st.State != down || st.Reason != "health check failed (permanent)" {
+	if st.State != down || st.Reason != "health check failed: unknown_port" {
 		t.Fatalf("%+v", st)
 	}
 	if st := r.check(r.ch.ID); st.State != ok {
 		t.Fatalf("a bad port must not affect its sibling: %+v", st)
+	}
+}
+
+// TestRouterOSSerialModem: a USB modem on a serial port (ADR 0005) is ok
+// without registration data; a misconfigured modem channel is down with a
+// readable reason.
+func TestRouterOSSerialModem(t *testing.T) {
+	two, zero := 2, 0
+	tests := []struct {
+		name   string
+		port   string
+		modem  *int
+		state  domain.ChannelState
+		reason string
+	}{
+		{"free channel", "usb2", &two, ok, ""},
+		{"data channel of ppp-client", "usb2", &zero, down, "health check failed: modem_channel_conflict"},
+		{"modem channel on LTE", "lte2", &zero, down, "health check failed: modem_channel_on_lte"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRosEnv(t)
+			if err := r.srv.AddSerial(fake.SerialState{Name: "usb2", Channels: 3}.WithPPP(0, 1)); err != nil {
+				t.Fatal(err)
+			}
+			ch := r.channel("dev", tt.port, ok)
+			ch.ModemChannel = tt.modem
+			r.hc.SetChannels([]ChannelSpec{spec(r.ch, r.conn), spec(ch, r.conn)})
+			st := r.check(ch.ID)
+			if st.State != tt.state || st.Reason != tt.reason {
+				t.Fatalf("%+v, want %s %q", st, tt.state, tt.reason)
+			}
+			if tt.state == ok && (st.Operator != "" || st.Signal != nil) {
+				t.Fatalf("serial port without info must not report radio data: %+v", st)
+			}
+		})
 	}
 }

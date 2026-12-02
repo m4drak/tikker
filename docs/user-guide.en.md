@@ -138,7 +138,7 @@ is in HiLink mode. Switch it to serial (stick) mode according to its documentati
 Rules:
 
 - The SMS channel (`channel` in `/tool sms`) must differ from the `data-channel` of an **enabled** `ppp-client` on
-  this port. Otherwise tikker marks the channel `down` (error `ErrModemChannelConflict`). The conflict applies only to
+  this port. Otherwise tikker marks the channel `down` (reason `modem_channel_conflict`). The conflict applies only to
   an enabled client.
 - If the modem has **one** channel, SMS and the PPP session cannot run on it at the same time [WERYFIKACJA T68]. In
   that case disable the `ppp-client` (`/interface ppp-client disable`) and send SMS messages through the modem without
@@ -173,8 +173,11 @@ curl -sS -X POST "$TIKKER_URL/channels" \
 - `ok` means the port exists and there is no channel conflict. It does **not** mean the modem is registered in the
   operator's network. Without `ppp-client info` tikker does not read registration, so the panel shows no signal and no
   operator for such a channel: the `signal` and `operator` fields in the API response are empty.
-- `down` with a reason (`state_reason`) means a configuration error: `modem_channel` set on an LTE port, or the SMS
-  channel equal to the data channel of an enabled `ppp-client`.
+- `down` with a reason in `state_reason` means a configuration error:
+  - `health check failed: modem_channel_conflict` – the SMS channel is the data channel of an enabled `ppp-client`;
+  - `health check failed: modem_channel_range` – the modem has no such channel;
+  - `health check failed: modem_channel_on_lte` – `modem_channel` is set for an LTE port;
+  - `health check failed: unknown_port` – the router has no such port (e.g. the modem was unplugged).
 - The PPP session state (`running`) does not affect the SMS channel state. SMS messages work without a data session. A
   disabled `ppp-client` does not cause an error.
 - Network problems show up only when sending, as on any other channel.
