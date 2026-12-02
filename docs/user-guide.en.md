@@ -144,7 +144,7 @@ Rules:
   that case disable the `ppp-client` (`/interface ppp-client disable`) and send SMS messages through the modem without
   data.
 - `/tool sms` has one inbox and one receiving port. Receiving works on the channel set in `/tool sms`, so the tikker
-  channel that should receive SMS messages must have `modem_channel` equal to `channel` in `/tool sms`. Otherwise it
+  channel that should receive SMS messages must have `modem_channel` equal to `channel` in `/tool sms`, or null. Otherwise it
   gets an empty inbox list.
 
 **Configuration in tikker.** Add the device and run **Test**. The result contains a serial ports section

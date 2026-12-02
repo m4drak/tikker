@@ -136,8 +136,8 @@ Zasady:
 - Jeśli modem ma **jeden** kanał, SMS i sesja PPP nie mogą działać na nim jednocześnie [WERYFIKACJA T68]. Wtedy wyłącz
   `ppp-client` (`/interface ppp-client disable`) i wysyłaj SMS-y bez danych przez ten modem.
 - `/tool sms` ma jedną skrzynkę odbiorczą i jeden port odbiorczy. Odbiór działa na kanale ustawionym w `/tool sms`,
-  więc kanał tikkera, który ma odbierać SMS-y, musi mieć `modem_channel` równe `channel` z `/tool sms`. Inaczej dostaje
-  pustą listę skrzynki.
+  więc kanał tikkera, który ma odbierać SMS-y, musi mieć `modem_channel` równe `channel` z `/tool sms` albo `null`.
+  Inaczej dostaje pustą listę skrzynki.
 
 **Konfiguracja w tikkerze.** Dodaj urządzenie i uruchom **Test**. Wynik zawiera sekcję porty szeregowe
 (`serial_ports`): nazwę portu, liczbę kanałów, do czego port jest używany (`used_by`), powiązany `ppp-client` z kanałem
