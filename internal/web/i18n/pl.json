@@ -350,5 +350,21 @@
   "audit.col.target": "Obiekt",
   "audit.col.details": "Szczegóły",
   "audit.actor.system": "system",
-  "audit.empty": "Brak wpisów dla tych filtrów."
+  "audit.empty": "Brak wpisów dla tych filtrów.",
+  "dev.test.serial": "Porty szeregowe (modem USB)",
+  "dev.test.serial_hint": "Stan „ok” takiego portu oznacza tylko, że port działa, a nie że modem jest zarejestrowany w sieci. Rejestrację pokaże dopiero sprawdzenie kanału.",
+  "dev.test.serial.channels": "Kanały",
+  "dev.test.serial.used_by": "Używany przez",
+  "dev.test.serial.ppp": "Klient PPP",
+  "dev.test.serial.disabled": "wyłączony",
+  "dev.test.serial.data_info": "Kanał danych / info",
+  "dev.test.serial.sms": "Kanał /tool sms",
+  "dev.test.serial.sms_is_data": "To kanał danych klienta PPP.",
+  "dev.test.serial.suggested": "Sugerowany kanał SMS",
+  "ch.modem": "Kanał modemu",
+  "ch.modem_short": "kanał %s",
+  "ch.modem_hint": "Od %d do %d. Puste: domyślny kanał urządzenia. Nie używaj kanału danych klienta PPP.",
+  "ch.modem_add_hint": "Tylko dla modemu USB na porcie szeregowym (0–15). Puste: domyślny kanał.",
+  "ch.err.modem_is_data": "Kanał %d jest kanałem danych klienta PPP. Wybierz inny kanał modemu (zwykle sugerowany).",
+  "err.modem_channel": "Kanał modemu musi być liczbą od 0 do 15."
 }

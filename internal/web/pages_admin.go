@@ -35,6 +35,7 @@ var (
 		"expires_at/invalid_format":               "err.expires_format",
 		"tags/invalid_format":                     "err.tags_invalid",
 		"tags/out_of_range":                       "err.tags_invalid",
+		"modem_channel/out_of_range":              "err.modem_channel",
 		"port/invalid_format":                     "err.port",
 		"username/invalid_format":                 "err.username_format",
 		"username/out_of_range":                   "err.username_format",

@@ -31,6 +31,7 @@ type channelForm struct {
 	Tags          string
 	RatePerMin    string
 	MaxSegments   string
+	ModemChannel  string // "" is the device default
 	Transliterate bool
 	Enabled       bool
 }
@@ -43,6 +44,7 @@ type channelData struct {
 	Notice   string
 	Rate     [2]int // min, max
 	Segments [2]int
+	Modem    [2]int // min, max of the modem channel
 	Check    *checkView
 }
 
@@ -60,7 +62,7 @@ type checkView struct {
 func channelFormOf(c domain.Channel) channelForm {
 	return channelForm{
 		Name: c.Name, Tags: strings.Join(c.Tags, ", "), RatePerMin: strconv.Itoa(c.RatePerMin),
-		MaxSegments: strconv.Itoa(c.MaxSegments), Transliterate: c.Transliterate, Enabled: c.Enabled,
+		MaxSegments: strconv.Itoa(c.MaxSegments), ModemChannel: intText(c.ModemChannel), Transliterate: c.Transliterate, Enabled: c.Enabled,
 	}
 }
 
@@ -97,6 +99,7 @@ func (s *Server) channelPage(w http.ResponseWriter, r *http.Request, status int,
 	s.Render(w, r, status, "channel", channelData{
 		Row: s.channelRowOf(v), Device: d, Form: f, Errors: errs, Notice: noticeValue,
 		Rate: [2]int{admin.MinRatePerMin, admin.MaxRatePerMin}, Segments: [2]int{admin.MinMaxSegments, admin.MaxMaxSegments},
+		Modem: [2]int{admin.MinModemChannel, admin.MaxModemChannel},
 	})
 }
 
@@ -123,8 +126,23 @@ func (s *Server) channelCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	port, id := strings.TrimSpace(r.PostFormValue("port")), string(d.ID)
-	_, err := s.admin.CreateChannel(r.Context(), p.Actor(), admin.ChannelCreate{DeviceID: &id, Port: &port})
 	lang := s.language(r)
+	req := admin.ChannelCreate{DeviceID: &id, Port: &port}
+	if raw := strings.TrimSpace(r.PostFormValue("modem_channel")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			s.devicePage(w, r, http.StatusUnprocessableEntity, d, s.formData(d.ID, formOf(d), nil), "", s.i18n.T(lang, "err.number"))
+			return
+		}
+		req.ModemChannel = &n
+		// The data channel of the ppp-client comes with the "add channel"
+		// button of the test result; no router request is made here.
+		if dc, err := strconv.Atoi(strings.TrimSpace(r.PostFormValue("data_channel"))); err == nil && dc == n {
+			s.devicePage(w, r, http.StatusUnprocessableEntity, d, s.formData(d.ID, formOf(d), nil), "", s.i18n.T(lang, "ch.err.modem_is_data", n))
+			return
+		}
+	}
+	_, err := s.admin.CreateChannel(r.Context(), p.Actor(), req)
 	switch {
 	case err == nil:
 		http.Redirect(w, r, "/devices/"+id+"?notice="+noticeChannelAdded, http.StatusSeeOther)
@@ -134,7 +152,11 @@ func (s *Server) channelCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ps, ok := problemsOf(err); ok {
-		msg := s.fieldMessages(lang, ps)["port"]
+		fm := s.fieldMessages(lang, ps)
+		msg := fm["port"]
+		if msg == "" {
+			msg = fm["modem_channel"]
+		}
 		if msg == "" {
 			msg = s.i18n.T(lang, "err.generic")
 		}
@@ -164,6 +186,15 @@ func (s *Server) channelUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	lang := s.language(r)
 	errs := map[string]string{}
+	f.ModemChannel = strings.TrimSpace(r.PostFormValue("modem_channel"))
+	var modem *int
+	if f.ModemChannel != "" {
+		n, err := strconv.Atoi(f.ModemChannel)
+		if err != nil {
+			errs["modem_channel"] = s.i18n.T(lang, "err.number")
+		}
+		modem = &n
+	}
 	rate, err := strconv.Atoi(f.RatePerMin)
 	if err != nil {
 		errs["rate_per_min"] = s.i18n.T(lang, "err.number")
@@ -180,6 +211,7 @@ func (s *Server) channelUpdate(w http.ResponseWriter, r *http.Request) {
 	_, err = s.admin.UpdateChannel(r.Context(), p.Actor(), c.ID, admin.ChannelChanges{
 		Name: &f.Name, Tags: &tags, RatePerMin: &rate, MaxSegments: &segs,
 		Transliterate: &f.Transliterate, Enabled: &f.Enabled,
+		ModemChannel: modem, ClearModemChannel: modem == nil,
 	})
 	if err == nil {
 		http.Redirect(w, r, "/channels/"+string(c.ID)+"?notice="+noticeChannelSaved, http.StatusSeeOther)

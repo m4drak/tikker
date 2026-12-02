@@ -53,7 +53,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
         <tr>
           <td>
             <a href="/channels/{{.ID}}"><strong>{{.Name}}</strong></a><br>
-            <small class="muted">{{.Port}}{{range .Tags}} <span class="tag">{{.}}</span>{{end}}</small>
+            <small class="muted">{{.Port}}{{if .ModemChannel}} / {{t "ch.modem_short" .ModemChannel}}{{end}}{{range .Tags}} <span class="tag">{{.}}</span>{{end}}</small>
           </td>
           <td>
             <span class="badge state-{{.State}}">{{t .StateKey}}</span>
@@ -85,6 +85,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
     <label for="new-port">{{t "ch.add_port"}}</label>
     <input id="new-port" name="port" type="text" maxlength="32" pattern="[A-Za-z0-9._\-]+" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="new-port-hint">
     <small id="new-port-hint" class="muted">{{t "ch.add_port_hint"}}</small>
+    <label for="new-modem">{{t "ch.modem"}}</label>
+    <input id="new-modem" name="modem_channel" type="number" inputmode="numeric" min="0" max="15" autocomplete="off" aria-describedby="new-modem-hint">
+    <small id="new-modem-hint" class="muted">{{t "ch.modem_add_hint"}}</small>
     <button type="submit" class="secondary">{{t "ch.add"}}</button>
   </form>
 </section>
@@ -263,6 +266,52 @@ SPDX-License-Identifier: GPL-3.0-or-later
             <form method="post" action="/devices/{{$.Data.DeviceID}}/channels">
               <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
               <input type="hidden" name="port" value="{{.Port}}">
+              <button type="submit" class="secondary">{{t "ch.add"}}</button>
+            </form>
+            {{- end}}
+          </td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </div>
+  {{- end}}
+  {{- if .Data.SerialPorts}}
+  <h3>{{t "dev.test.serial"}}</h3>
+  <p class="muted"><small>{{t "dev.test.serial_hint"}}</small></p>
+  <div class="overflow-auto">
+    <table class="compact" id="test-serial-ports">
+      <thead>
+        <tr>
+          <th scope="col">{{t "ch.port"}}</th>
+          <th scope="col">{{t "dev.test.serial.channels"}}</th>
+          <th scope="col">{{t "dev.test.serial.used_by"}}</th>
+          <th scope="col">{{t "dev.test.serial.ppp"}}</th>
+          <th scope="col">{{t "dev.test.serial.data_info"}}</th>
+          <th scope="col">{{t "dev.test.serial.sms"}}</th>
+          <th scope="col">{{t "dev.test.serial.suggested"}}</th>
+          <th scope="col">{{t "dev.col.actions"}}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{- range .Data.SerialPorts}}
+        <tr>
+          <td>{{.Port}}{{if not .Running}} <small class="muted">({{t "dev.test.down"}})</small>{{end}}</td>
+          <td>{{if .Channels}}{{.Channels}}{{else}}-{{end}}</td>
+          <td>{{if .UsedBy}}{{.UsedBy}}{{else}}-{{end}}</td>
+          <td>{{if .PPPClient}}{{.PPPClient}}{{if .PPPDisabled}} <small class="muted">({{t "dev.test.serial.disabled"}})</small>{{end}}{{else}}-{{end}}</td>
+          <td>{{if .Data}}{{.Data}}{{else}}-{{end}} / {{if .Info}}{{.Info}}{{else}}-{{end}}</td>
+          <td>{{if .SMS}}{{.SMS}}{{else}}-{{end}}{{if .SMSIsData}}<br><small class="field-error">{{t "dev.test.serial.sms_is_data"}}</small>{{end}}</td>
+          <td>{{if .Suggested}}{{.Suggested}}{{else}}-{{end}}</td>
+          <td>
+            {{- if .Channel}}
+            <a href="/channels/{{.Channel}}">{{t "ch.configured"}}</a>
+            {{- else}}
+            <form method="post" action="/devices/{{$.Data.DeviceID}}/channels">
+              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+              <input type="hidden" name="port" value="{{.Port}}">
+              <input type="hidden" name="modem_channel" value="{{.Suggested}}">
+              <input type="hidden" name="data_channel" value="{{.Data}}">
               <button type="submit" class="secondary">{{t "ch.add"}}</button>
             </form>
             {{- end}}

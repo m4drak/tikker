@@ -350,5 +350,21 @@
   "audit.col.target": "Target",
   "audit.col.details": "Details",
   "audit.actor.system": "system",
-  "audit.empty": "No entries for these filters."
+  "audit.empty": "No entries for these filters.",
+  "dev.test.serial": "Serial ports (USB modem)",
+  "dev.test.serial_hint": "State \"ok\" of such a port only means that the port works, not that the modem is registered in the network. Only the channel check shows the registration.",
+  "dev.test.serial.channels": "Channels",
+  "dev.test.serial.used_by": "Used by",
+  "dev.test.serial.ppp": "PPP client",
+  "dev.test.serial.disabled": "disabled",
+  "dev.test.serial.data_info": "Data / info channel",
+  "dev.test.serial.sms": "/tool sms channel",
+  "dev.test.serial.sms_is_data": "This is the data channel of the PPP client.",
+  "dev.test.serial.suggested": "Suggested SMS channel",
+  "ch.modem": "Modem channel",
+  "ch.modem_short": "channel %s",
+  "ch.modem_hint": "From %d to %d. Empty: the device default. Do not use the data channel of the PPP client.",
+  "ch.modem_add_hint": "Only for a USB modem on a serial port (0-15). Empty: the default channel.",
+  "ch.err.modem_is_data": "Channel %d is the data channel of the PPP client. Choose another modem channel (usually the suggested one).",
+  "err.modem_channel": "The modem channel must be a number from 0 to 15."
 }
