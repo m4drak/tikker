@@ -172,16 +172,16 @@ var _ store.ChannelRepo = (*channelRepo)(nil)
 
 const channelCols = `c.id, c.device_id, c.port, c.name, c.tags, c.rate_per_min, c.max_segments,
 	c.transliterate, c.enabled, c.state, c.state_reason, c.last_health_at, c.signal_rssi,
-	c.signal_rsrp, c.signal_rsrq, c.signal_sinr, c.operator`
+	c.signal_rsrp, c.signal_rsrq, c.signal_sinr, c.operator, c.modem_channel`
 
 func scanChannel(sc scanner) (domain.Channel, error) {
 	var c domain.Channel
 	var id, device, tags, state string
 	var translit, enabled int
 	var health int64
-	var rssi, rsrp, rsrq, sinr sql.NullInt64
+	var rssi, rsrp, rsrq, sinr, modem sql.NullInt64
 	err := sc.Scan(&id, &device, &c.Port, &c.Name, &tags, &c.RatePerMin, &c.MaxSegments,
-		&translit, &enabled, &state, &c.StateReason, &health, &rssi, &rsrp, &rsrq, &sinr, &c.Operator)
+		&translit, &enabled, &state, &c.StateReason, &health, &rssi, &rsrp, &rsrq, &sinr, &c.Operator, &modem)
 	if err != nil {
 		return domain.Channel{}, err
 	}
@@ -190,6 +190,7 @@ func scanChannel(sc scanner) (domain.Channel, error) {
 	if c.Tags, err = parseTags(tags); err != nil {
 		return domain.Channel{}, err
 	}
+	c.ModemChannel = nullInt(modem)
 	c.Transliterate = translit != 0
 	c.Enabled = enabled != 0
 	c.State = domain.ChannelState(state)
@@ -218,11 +219,11 @@ func (r *channelRepo) Create(ctx context.Context, c domain.Channel) error {
 		_, err := q.ExecContext(ctx,
 			`INSERT INTO channels (id, device_id, port, name, tags, rate_per_min, max_segments,
 			        transliterate, enabled, state, state_reason, last_health_at, signal_rssi,
-			        signal_rsrp, signal_rsrq, signal_sinr, operator)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			        signal_rsrp, signal_rsrq, signal_sinr, operator, modem_channel)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			string(c.ID), string(c.DeviceID), c.Port, c.Name, tagsJSON(c.Tags), c.RatePerMin,
 			c.MaxSegments, boolInt(c.Transliterate), boolInt(c.Enabled), string(c.State),
-			c.StateReason, toMS(c.LastHealthAt), rssi, rsrp, rsrq, sinr, c.Operator)
+			c.StateReason, toMS(c.LastHealthAt), rssi, rsrp, rsrq, sinr, c.Operator, intArg(c.ModemChannel))
 		if err != nil {
 			return fmt.Errorf("sqlite: create channel: %w", mapErr(err))
 		}
@@ -297,9 +298,9 @@ func (r *channelRepo) Update(ctx context.Context, c domain.Channel) error {
 	return r.h.write(ctx, func(q execer) error {
 		res, err := q.ExecContext(ctx,
 			`UPDATE channels SET name = ?, tags = ?, rate_per_min = ?, max_segments = ?,
-			        transliterate = ?, enabled = ? WHERE id = ?`,
+			        transliterate = ?, enabled = ?, modem_channel = ? WHERE id = ?`,
 			c.Name, tagsJSON(c.Tags), c.RatePerMin, c.MaxSegments, boolInt(c.Transliterate),
-			boolInt(c.Enabled), string(c.ID))
+			boolInt(c.Enabled), intArg(c.ModemChannel), string(c.ID))
 		if err != nil {
 			return fmt.Errorf("sqlite: update channel: %w", mapErr(err))
 		}

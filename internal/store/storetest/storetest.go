@@ -35,6 +35,7 @@ func Run(t *testing.T, f Factory) {
 	}{
 		{"Devices", testDevices},
 		{"Channels", testChannels},
+		{"ChannelModemChannel", testChannelModemChannel},
 		{"Users", testUsers},
 		{"Tokens", testTokens},
 		{"Sessions", testSessions},
