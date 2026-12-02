@@ -116,12 +116,28 @@
 :if ([:len $smsSecret] > 0) do={ /tool sms set secret=$smsSecret }
 
 # ---------------------------------------------------------------- certificate and www-ssl
-# Self-signed certificate for the REST API. tikker pins its SHA-256 fingerprint
-# (/certificate get tikker-api fingerprint), so CA and hostname checks are not needed.
+# Certificate for the REST API, signed by a local CA created here (tikker-ca). tikker pins
+# the SHA-256 fingerprint of tikker-api (/certificate get tikker-api fingerprint), so the CA
+# never has to be trusted anywhere and hostname checks are not needed.
+# Signing a non-CA template without ca= fails on RouterOS 7 with "CA not found", hence the CA.
+# Each step checks private-key=yes, so a re-run finishes a half-done previous run (e.g. a
+# tikker-api template that exists but was never signed).
+:if ([:len [/certificate find name=tikker-ca]] = 0) do={
+  /certificate add name=tikker-ca common-name="tikker-ca" key-usage=key-cert-sign,crl-sign key-size=2048 days-valid=3650
+}
+:if ([:len [/certificate find name=tikker-ca private-key=yes]] = 0) do={
+  /certificate sign tikker-ca
+  # sign may run asynchronously: wait until the private key exists (up to ~60 s).
+  :local waited 0
+  :while ([:len [/certificate find name=tikker-ca private-key=yes]] = 0 && $waited < 60) do={ :delay 1s; :set waited ($waited + 1) }
+}
+:if ([:len [/certificate find name=tikker-ca private-key=yes]] = 0) do={ :error "setup.rsc: CA certificate tikker-ca was not signed" }
+
 :if ([:len [/certificate find name=tikker-api]] = 0) do={
   /certificate add name=tikker-api common-name=$routerAddr subject-alt-name="IP:$routerAddr" key-usage=digital-signature,key-encipherment,tls-server key-size=2048 days-valid=3650
-  /certificate sign tikker-api
-  # sign may run asynchronously: wait until the private key exists (up to ~60 s).
+}
+:if ([:len [/certificate find name=tikker-api private-key=yes]] = 0) do={
+  /certificate sign tikker-api ca=tikker-ca
   :local waited 0
   :while ([:len [/certificate find name=tikker-api private-key=yes]] = 0 && $waited < 60) do={ :delay 1s; :set waited ($waited + 1) }
 }

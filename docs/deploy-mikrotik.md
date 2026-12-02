@@ -87,7 +87,7 @@ administracyjnym wystawionym do Internetu.
 3. Skrypt (idempotentny, można go uruchomić ponownie):
    - tworzy grupę `tikker` (polityki `api`, `rest-api`, `read`, `write`) i użytkownika ograniczonego adresem do podsieci `veth`;
    - ustawia `/tool sms set port=… receive-enabled=yes auto-erase=yes` (oraz `remove-sent-sms-after-send=yes`, jeśli wersja go zna);
-   - generuje certyfikat self-signed `tikker-api` (SAN = `routerAddr`), włącza `www-ssl` z `address=` tylko dla podsieci `veth`, wyłącza `www`;
+   - tworzy lokalne CA `tikker-ca` i podpisany nim certyfikat `tikker-api` (SAN = `routerAddr`), włącza `www-ssl` z `address=` tylko dla podsieci `veth`, wyłącza `www`;
    - dodaje regułę firewall `input` zezwalającą podsieci `veth` na port 443 (na początku łańcucha);
    - tworzy bridge, `veth`, adres, mount `/data`, zmienne środowiskowe, kontener (`start-on-boot=yes`, `logging=yes`) i go uruchamia;
    - wypisuje **odcisk SHA-256 certyfikatu**, który wpiszesz w tikkerze.
@@ -141,7 +141,7 @@ nie uruchomisz. Zamiast tego:
    /certificate get tikker-api fingerprint
    ```
 
-   Certyfikat jest self-signed, więc użyj przypięcia odcisku, nie `insecure`. Odcisk zmieni się po wygenerowaniu
+   Certyfikat pochodzi z lokalnego CA routera (nie jest zaufany publicznie), więc użyj przypięcia odcisku, nie `insecure`. Odcisk zmieni się po wygenerowaniu
    nowego certyfikatu, wtedy trzeba go zaktualizować w tikkerze.
 5. Uruchom test urządzenia (`POST /devices/{id}/test` lub przycisk w panelu) i dodaj kanał dla portu `lte1`.
    `TIKKER_ALLOWED_HTTP_HOSTS` nie jest potrzebne, bo połączenie idzie przez HTTPS. Plain HTTP do `172.17.0.1`
