@@ -47,9 +47,10 @@ type pollerSupervisor struct {
 
 // pollerKey is what a running poller was built from.
 type pollerKey struct {
-	deviceID domain.ID
-	port     string
-	conn     connector.Connector
+	deviceID     domain.ID
+	port         string
+	modemChannel int // -1 for the device default (nil)
+	conn         connector.Connector
 }
 
 type pollerRun struct {
@@ -114,7 +115,11 @@ func (s *pollerSupervisor) SetSpecs(specs []api.ChannelSpec) {
 }
 
 func keyOf(sp api.ChannelSpec) pollerKey {
-	return pollerKey{deviceID: sp.Channel.DeviceID, port: sp.Channel.Port, conn: sp.Connector}
+	mc := -1
+	if sp.Channel.ModemChannel != nil {
+		mc = *sp.Channel.ModemChannel
+	}
+	return pollerKey{deviceID: sp.Channel.DeviceID, port: sp.Channel.Port, modemChannel: mc, conn: sp.Connector}
 }
 
 // start launches the poller of sp; it waits for prevDone first. Callers

@@ -87,6 +87,9 @@ Aplikacja nie wie, w którym trybie działa. Różni się tylko konfiguracja (ad
 - Dedykowany użytkownik i grupa z minimalnymi politykami: `api`, `rest-api`, `read`, `write`
   [WERYFIKACJA: czy `send` wymaga dodatkowo `test`/`policy`]. RouterOS buforuje poświadczenia REST ok. 10 min.
 - Zalecane: `/tool sms set auto-erase=yes`; przy modemach MBIM także usuwanie wysłanych SMS (zapełniają SIM).
+- Modem USB jako port szeregowy (bez interfejsu `lte`, np. hEX + Huawei w trybie „stick”, ADR 0005):
+  `/tool sms set port=usb2 channel=<kanał SMS> receive-enabled=yes`, gdzie kanał SMS jest inny niż `data-channel`
+  w `/interface ppp-client` [WERYFIKACJA T68].
 
 Projekt dostarczy skrypt `deploy/routeros/setup.rsc`, który konfiguruje użytkownika, grupę, SMS, usługę oraz,
 w trybie kontenerowym, `veth`, bridge, mount i kontener.
@@ -98,6 +101,7 @@ w trybie kontenerowym, `veth`, bridge, mount i kontener.
 | Odczyt skrzynki | `GET /rest/tool/sms/inbox` | pola: `.id`, `phone`, `timestamp`, `type`, `message`, `pdu`; RouterOS nie skleja części i dekoduje jako GSM-7, więc tikker dekoduje `pdu` sam [WERYFIKACJA: format timestamp i `pdu`] |
 | Usunięcie | `DELETE /rest/tool/sms/inbox/{.id}` lub `POST /rest/tool/sms/inbox/remove` | |
 | Zdrowie | `GET /rest/system/resource`, `GET /rest/interface/lte` (+ `monitor` jednorazowo) | sygnał, operator, stan rejestracji |
+| Port szeregowy (ADR 0005) | `GET /rest/port`, `GET /rest/interface/ppp-client`; wysyłka z `"channel":"<n>"` | rodzaj portu wykrywa konektor; bez `ppp-client info` (opcja `SerialInfo`) stan rejestracji nieznany [WERYFIKACJA T68] |
 
 Interfejs konektora: `internal/connector/connector.go` (źródło prawdy). Jedna instancja na urządzenie, tworzona przez
 `Registry` wg `Device.Connector` (`routeros-rest`, po MVP `agent`). Metody: `Send(OutboundSMS)` (z `MessageID`,
@@ -128,7 +132,8 @@ W trybie kontenerowym dopuszczalne jest HTTP wyłącznie na adresie veth (oznacz
   Token pokazywany jest tylko raz, w formacie `tkr_<prefix>_<secret>`.
 - **Device**: `id`, `name`, `connector` (domyślnie `routeros-rest`), `base_url`, `username`, `password_enc` (AES-256-GCM),
   `tls_mode` (`verify`|`ca`|`fingerprint`|`insecure`), `ca_pem`, `fingerprint`, `enabled`, `created_at`.
-- **Channel**: `id`, `device_id`, `port` (np. `lte1`), `name`, `tags[]`, `rate_per_min`, `max_segments`, `transliterate`, `enabled`,
+- **Channel**: `id`, `device_id`, `port` (np. `lte1` albo port szeregowy `usb2`), `modem_channel` (kanał modemu
+  szeregowego 0–15 albo `null` = domyślny z `/tool sms`; ADR 0005), `name`, `tags[]`, `rate_per_min`, `max_segments`, `transliterate`, `enabled`,
   `state` (`ok`|`degraded`|`down`|`disabled`), `state_reason`, `last_health_at`, `signal` (`{rssi, rsrp, rsrq, sinr}`, nullable),
   `operator`. `queue_depth` jest wyliczane.
 - **Message**: `id` (ULID), `direction` (`out`|`in`), `channel_id` (nullable do czasu przydzielenia przez routing),

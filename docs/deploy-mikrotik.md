@@ -147,6 +147,20 @@ nie uruchomisz. Zamiast tego:
    `TIKKER_ALLOWED_HTTP_HOSTS` nie jest potrzebne, bo połączenie idzie przez HTTPS. Plain HTTP do `172.17.0.1`
    byłoby dopuszczalne tylko po wpisaniu podsieci `veth` w tej zmiennej (SPEC §3.3); odradzamy.
 
+### Modem USB zamiast `lte1`
+
+Jeśli router nie ma wbudowanego modemu LTE (np. hEX), a modem USB jest w trybie szeregowym, port SMS trzeba ustawić
+dla portu `usbN`, z numerem kanału innym niż kanał danych `ppp-client`. Sprawdź, czy skrypt `setup.rsc` dla Twojego
+układu ustawia port poprawnie [WERYFIKACJA T68], i w razie potrzeby ustaw go ręcznie:
+
+```routeros
+/tool sms set port=usb2 channel=2 receive-enabled=yes
+```
+
+Kanał w tikkerze dodaj z `port` = `usb2` i `modem_channel` = `2`. Pełna procedura, zasady dotyczące kanałów i stan
+kanału: [user-guide.md, sekcja 3](user-guide.md#modem-usb-na-porcie-szeregowym-ppp-client). Obsługa nie była jeszcze
+sprawdzona na sprzęcie [WERYFIKACJA T68].
+
 ## 7. Aktualizacja obrazu
 
 RouterOS nie aktualizuje obrazu kontenera w miejscu [niezweryfikowane na sprzęcie]:

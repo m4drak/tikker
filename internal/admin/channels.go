@@ -26,6 +26,8 @@ const (
 	MaxRatePerMin      = 600
 	MinMaxSegments     = 1
 	MaxMaxSegments     = 10
+	MinModemChannel    = 0
+	MaxModemChannel    = 15
 	DefaultRatePerMin  = 6
 	DefaultMaxSegments = 3
 	maxIDLen           = 64
@@ -106,6 +108,7 @@ func toFieldErrors(v *validation, field string, tags []string) {
 type ChannelCreate struct {
 	DeviceID      *string
 	Port          *string
+	ModemChannel  *int // serial channel of a USB modem; nil is the device default (ADR 0005)
 	Name          *string
 	Tags          []string
 	RatePerMin    *int
@@ -145,6 +148,7 @@ func (s *Service) CreateChannel(ctx context.Context, actor domain.Actor, req Cha
 	case !portPattern.MatchString(*req.Port):
 		v.add("/port", CodeInvalidFormat, "Letters, digits, '.', '_' and '-' only.")
 	}
+	checkModemChannel(&v, req.ModemChannel)
 	if req.Name != nil && runeLen(*req.Name) > MaxChannelName {
 		v.add("/name", CodeOutOfRange, "At most %d characters.", MaxChannelName)
 	}
@@ -171,7 +175,7 @@ func (s *Service) CreateChannel(ctx context.Context, actor domain.Actor, req Cha
 		translit = s.DefaultTransliterate(ctx, dev)
 	}
 	c := domain.Channel{
-		ID: s.ids.NewID(), DeviceID: dev.ID, Port: *req.Port, Tags: append([]string{}, req.Tags...),
+		ID: s.ids.NewID(), DeviceID: dev.ID, Port: *req.Port, ModemChannel: cloneInt(req.ModemChannel), Tags: append([]string{}, req.Tags...),
 		RatePerMin: rate, MaxSegments: segs, Transliterate: translit,
 		Enabled: req.Enabled == nil || *req.Enabled,
 		State:   domain.ChannelDown, StateReason: reasonNotCheckedYet,
@@ -232,12 +236,16 @@ func (s *Service) DefaultTransliterate(ctx context.Context, dev domain.Device) b
 // ChannelChanges is the input of [Service.UpdateChannel]; nil fields are left
 // unchanged. Tags non-nil replaces the tags.
 type ChannelChanges struct {
-	Name          *string
-	Tags          *[]string
-	RatePerMin    *int
-	MaxSegments   *int
-	Transliterate *bool
-	Enabled       *bool
+	// ModemChannel sets the serial channel when non-nil; ClearModemChannel
+	// resets it to the device default (and wins over ModemChannel).
+	ModemChannel      *int
+	ClearModemChannel bool
+	Name              *string
+	Tags              *[]string
+	RatePerMin        *int
+	MaxSegments       *int
+	Transliterate     *bool
+	Enabled           *bool
 }
 
 // ValidateChannelChanges checks ch alone; UpdateChannel runs it.
@@ -247,7 +255,26 @@ func ValidateChannelChanges(ch ChannelChanges) []FieldError {
 	return v.errs
 }
 
+// checkModemChannel validates an optional serial channel number. The port
+// kind is not checked: only the connector knows it (ADR 0005).
+func checkModemChannel(v *validation, mc *int) {
+	if mc != nil && (*mc < MinModemChannel || *mc > MaxModemChannel) {
+		v.add("/modem_channel", CodeOutOfRange, "Must be between %d and %d.", MinModemChannel, MaxModemChannel)
+	}
+}
+
+func cloneInt(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	n := *p
+	return &n
+}
+
 func checkChannelChanges(v *validation, ch ChannelChanges) {
+	if !ch.ClearModemChannel {
+		checkModemChannel(v, ch.ModemChannel)
+	}
 	if ch.Name != nil && (*ch.Name == "" || runeLen(*ch.Name) > MaxChannelName) {
 		v.add("/name", CodeOutOfRange, "Must have 1 to %d characters.", MaxChannelName)
 	}
@@ -283,6 +310,13 @@ func (s *Service) UpdateChannel(ctx context.Context, actor domain.Actor, id doma
 				apply()
 				changed = append(changed, field)
 			}
+		}
+		switch {
+		case ch.ClearModemChannel:
+			set("modem_channel", c.ModemChannel != nil, func() { c.ModemChannel = nil })
+		case ch.ModemChannel != nil:
+			mc := *ch.ModemChannel
+			set("modem_channel", c.ModemChannel == nil || *c.ModemChannel != mc, func() { c.ModemChannel = &mc })
 		}
 		if ch.Name != nil {
 			set("name", c.Name != *ch.Name, func() { c.Name = *ch.Name })

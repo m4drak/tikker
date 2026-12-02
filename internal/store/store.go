@@ -326,7 +326,7 @@ type ChannelRepo interface {
 	// List returns channels matching f ordered by name.
 	List(ctx context.Context, f ChannelFilter) ([]domain.Channel, error)
 	// Update replaces the configuration fields of c (Name, Tags,
-	// RatePerMin, MaxSegments, Transliterate, Enabled); DeviceID, Port and
+	// RatePerMin, MaxSegments, Transliterate, Enabled, ModemChannel); DeviceID, Port and
 	// health fields are left alone.
 	Update(ctx context.Context, c domain.Channel) error
 	// UpdateHealth stores a health check result. Implementations should

@@ -151,12 +151,17 @@ type Signal struct {
 	SINR *int // dB
 }
 
-// Channel is one SIM/modem port of a device ("lte1"). Messages are sent and
-// received through channels.
+// Channel is one SIM/modem port of a device ("lte1", or a serial port such
+// as "usb2" for a USB modem, ADR 0005). Messages are sent and received
+// through channels.
 type Channel struct {
-	ID            ID
-	DeviceID      ID
-	Port          string // RouterOS interface name, e.g. "lte1"
+	ID       ID
+	DeviceID ID
+	Port     string // RouterOS interface ("lte1") or serial port ("usb2") name
+	// ModemChannel is the serial channel (tty) of a USB modem used for SMS,
+	// or nil for the device default (/tool sms channel). Always nil for LTE
+	// interfaces (ADR 0005).
+	ModemChannel  *int
 	Name          string
 	Tags          []string
 	RatePerMin    int  // token bucket refill rate

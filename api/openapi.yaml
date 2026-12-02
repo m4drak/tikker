@@ -673,6 +673,7 @@ paths:
                       - id: '01M88ZA4DC268MPN2Z7ECB2KZ6'
                         device_id: '01M892CBQGHA3FGHBEPHY2KDRX'
                         port: lte1
+                        modem_channel: null
                         name: 'Biuro – Orange'
                         tags: ['orange', 'bulk']
                         rate_per_min: 6
@@ -692,6 +693,7 @@ paths:
                       - id: '01M89285Y8QPJV5SY5PZHKSKZM'
                         device_id: '01M892X2WGBAMWWTTBYG1G9R62'
                         port: lte1
+                        modem_channel: null
                         name: 'Magazyn – Play'
                         tags: ['play']
                         rate_per_min: 6
@@ -737,6 +739,7 @@ paths:
                 value:
                   device_id: '01M892CBQGHA3FGHBEPHY2KDRX'
                   port: lte1
+                  modem_channel: null
                   name: 'Biuro – Orange'
                   tags: ['orange', 'bulk']
                   rate_per_min: 6
@@ -1169,6 +1172,7 @@ paths:
                         registration: no-sim
                         signal: null
                         channel_id: null
+                    serial_ports: []
                     error: null
                 authFailed:
                   summary: Złe hasło
@@ -1183,6 +1187,7 @@ paths:
                       verified: true
                       peer_fingerprint: 'AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89'
                     lte_ports: []
+                    serial_ports: []
                     error:
                       code: auth_failed
                       detail: 'RouterOS returned 401 Unauthorized.'
@@ -1199,6 +1204,7 @@ paths:
                       verified: false
                       peer_fingerprint: '11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00'
                     lte_ports: []
+                    serial_ports: []
                     error:
                       code: tls_error
                       detail: 'Certificate fingerprint does not match the pinned value.'
@@ -2469,7 +2475,7 @@ components:
           description: dB.
     Channel:
       type: object
-      required: [id, device_id, port, name, tags, rate_per_min, max_segments, transliterate, enabled, state, last_health_at, signal, operator]
+      required: [id, device_id, port, modem_channel, name, tags, rate_per_min, max_segments, transliterate, enabled, state, last_health_at, signal, operator]
       properties:
         id:
           $ref: '#/components/schemas/Id'
@@ -2477,7 +2483,10 @@ components:
           $ref: '#/components/schemas/Id'
         port:
           type: string
-          examples: ['lte1']
+          description: Interfejs LTE (`lte1`) albo port szeregowy modemu USB (`usb2`, ADR 0005).
+          examples: ['lte1', 'usb2']
+        modem_channel:
+          $ref: '#/components/schemas/ModemChannel'
         name:
           type: string
         tags:
@@ -2526,6 +2535,8 @@ components:
           minLength: 1
           maxLength: 32
           pattern: '^[A-Za-z0-9._-]+$'
+        modem_channel:
+          $ref: '#/components/schemas/ModemChannel'
         name:
           type: string
           maxLength: 64
@@ -2557,6 +2568,8 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
+        modem_channel:
+          $ref: '#/components/schemas/ModemChannel'
         name:
           type: string
           minLength: 1
@@ -2575,6 +2588,15 @@ components:
           type: boolean
         enabled:
           type: boolean
+    ModemChannel:
+      type: [integer, 'null']
+      minimum: 0
+      maximum: 15
+      description: |
+        Kanał (tty) modemu USB na porcie szeregowym, przez który idą SMS-y (`/tool sms send channel=`, ADR 0005).
+        `null` – domyślny kanał routera (`/tool sms channel`). Dla interfejsu LTE musi być `null`; błędną konfigurację
+        (port LTE albo kanał danych `ppp-client`) zgłasza health-check: kanał przechodzi w `down` z opisem w `state_reason`.
+        W `PATCH` wartość `null` czyści pole. [WERYFIKACJA T68]
     ChannelPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
@@ -2869,7 +2891,7 @@ components:
                 $ref: '#/components/schemas/Device'
     DeviceTestResult:
       type: object
-      required: [ok, checked_at, latency_ms, routeros_version, board_name, tls, lte_ports, error]
+      required: [ok, checked_at, latency_ms, routeros_version, board_name, tls, lte_ports, serial_ports, error]
       properties:
         ok:
           type: boolean
@@ -2901,6 +2923,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LtePort'
+        serial_ports:
+          type: array
+          description: Porty szeregowe z `/port` (modemy USB, ADR 0005). Pusta, gdy konektor ich nie obsługuje.
+          items:
+            $ref: '#/components/schemas/SerialPort'
         error:
           type: [object, 'null']
           required: [code, detail]
@@ -2929,6 +2956,43 @@ components:
         channel_id:
           type: [string, 'null']
           description: Istniejący kanał dla tego portu albo `null`, jeśli kanału jeszcze nie utworzono.
+    SerialPort:
+      type: object
+      required: [port, running, channels, used_by, ppp_client, data_channel, info_channel, sms_channel, suggested_channel, channel_id]
+      properties:
+        port:
+          type: string
+          examples: ['usb2']
+        running:
+          type: boolean
+          description: Port jest obecny i aktywny (modem podłączony).
+        channels:
+          type: [integer, 'null']
+          minimum: 0
+          description: Liczba kanałów portu wg RouterOS.
+        used_by:
+          type: [string, 'null']
+          description: Pole `used-by` z RouterOS (np. `PPP <ppp-out1>`).
+        ppp_client:
+          type: [object, 'null']
+          description: '`/interface ppp-client` używający portu albo `null`.'
+          required: [name, disabled]
+          properties:
+            name:
+              type: string
+            disabled:
+              type: boolean
+        data_channel:
+          $ref: '#/components/schemas/ModemChannel'
+        info_channel:
+          $ref: '#/components/schemas/ModemChannel'
+        sms_channel:
+          $ref: '#/components/schemas/ModemChannel'
+        suggested_channel:
+          $ref: '#/components/schemas/ModemChannel'
+        channel_id:
+          type: [string, 'null']
+          description: Istniejący kanał dla tego portu albo `null`.
 
     Scope:
       type: string
@@ -3231,6 +3295,7 @@ components:
         id: '01M88ZA4DC268MPN2Z7ECB2KZ6'
         device_id: '01M892CBQGHA3FGHBEPHY2KDRX'
         port: lte1
+        modem_channel: null
         name: 'Biuro – Orange'
         tags: ['orange', 'bulk']
         rate_per_min: 6
@@ -3253,6 +3318,7 @@ components:
         id: '01M89285Y8QPJV5SY5PZHKSKZM'
         device_id: '01M892X2WGBAMWWTTBYG1G9R62'
         port: lte1
+        modem_channel: null
         name: 'Magazyn – Play'
         tags: ['play']
         rate_per_min: 6

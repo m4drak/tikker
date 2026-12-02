@@ -134,6 +134,13 @@ const (
 	CodeInsufficientPolicy ErrorCode = "insufficient_policy"
 	CodeUnsupportedVersion ErrorCode = "unsupported_version"
 	CodeUnexpectedResponse ErrorCode = "unexpected_response"
+
+	// Channel misconfiguration found by a health check (ADR 0005). They are
+	// shown in the channel state reason, not in DeviceTestResult.
+	CodeUnknownPort          ErrorCode = "unknown_port"
+	CodeModemChannelOnLTE    ErrorCode = "modem_channel_on_lte"
+	CodeModemChannelConflict ErrorCode = "modem_channel_conflict"
+	CodeModemChannelRange    ErrorCode = "modem_channel_range"
 )
 
 // CodeOf returns the [ErrorCode] carried by err, or "" if none.

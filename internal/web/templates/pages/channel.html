@@ -5,7 +5,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 {{define "title"}}{{.Data.Row.Name}}{{end}}
 {{define "content" -}}
 <h1>{{.Data.Row.Name}}</h1>
-<p class="muted"><a href="/devices/{{.Data.Device.ID}}">{{.Data.Device.Name}}</a> / {{.Data.Row.Port}}</p>
+<p class="muted"><a href="/devices/{{.Data.Device.ID}}">{{.Data.Device.Name}}</a> / {{.Data.Row.Port}}{{if .Data.Row.ModemChannel}} / {{t "ch.modem_short" .Data.Row.ModemChannel}}{{end}}</p>
 {{- if eq .Data.Notice "saved"}}
 <p class="notice ok" role="status">{{t "ch.notice.saved"}}</p>
 {{- end}}
@@ -66,6 +66,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
         {{- end}}
       </div>
     </div>
+
+    <label for="ch-modem">{{t "ch.modem"}}</label>
+    <input id="ch-modem" name="modem_channel" type="number" inputmode="numeric" min="{{index .Data.Modem 0}}" max="{{index .Data.Modem 1}}" value="{{.Data.Form.ModemChannel}}" autocomplete="off"
+      {{- if .Data.Errors.modem_channel}} aria-invalid="true" aria-describedby="ch-modem-error"{{else}} aria-describedby="ch-modem-hint"{{end}}>
+    {{- if .Data.Errors.modem_channel}}
+    <small id="ch-modem-error" class="field-error" role="alert">{{.Data.Errors.modem_channel}}</small>
+    {{- else}}
+    <small id="ch-modem-hint" class="muted">{{t "ch.modem_hint" (index .Data.Modem 0) (index .Data.Modem 1)}}</small>
+    {{- end}}
 
     <label for="ch-translit">
       <input id="ch-translit" name="transliterate" type="checkbox" value="1"{{if .Data.Form.Transliterate}} checked{{end}} aria-describedby="ch-translit-hint">

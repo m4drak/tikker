@@ -133,6 +133,7 @@ func (a *API) getChannel(w http.ResponseWriter, r *http.Request, _ auth.Principa
 type channelCreate struct {
 	DeviceID      *string  `json:"device_id"`
 	Port          *string  `json:"port"`
+	ModemChannel  *int     `json:"modem_channel"`
 	Name          *string  `json:"name"`
 	Tags          []string `json:"tags"`
 	RatePerMin    *int     `json:"rate_per_min"`
@@ -172,7 +173,7 @@ func (a *API) createChannel(w http.ResponseWriter, r *http.Request, p auth.Princ
 	return nil
 }
 
-var channelPatchFields = []string{"name", "tags", "rate_per_min", "max_segments", "transliterate", "enabled"}
+var channelPatchFields = []string{"modem_channel", "name", "tags", "rate_per_min", "max_segments", "transliterate", "enabled"}
 
 // patchValue decodes member key of patch into a *T, reporting null (the
 // contract has no nullable members here) as a validation error.
@@ -210,6 +211,14 @@ func (a *API) updateChannel(w http.ResponseWriter, r *http.Request, p auth.Princ
 		return v.err()
 	}
 	var ch admin.ChannelChanges
+	// modem_channel is the only nullable member: null clears it.
+	if patch.isNull("modem_channel") {
+		ch.ClearModemChannel = true
+	} else if x, ok, err := patchValue[int](patch, "modem_channel", &v); err != nil {
+		return err
+	} else if ok {
+		ch.ModemChannel = &x
+	}
 	if x, ok, err := patchValue[string](patch, "name", &v); err != nil {
 		return err
 	} else if ok {
