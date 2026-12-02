@@ -6,7 +6,7 @@
 //
 // # Start-up
 //
-//	config -> data directory -> secret key -> SQLite (migrations)
+//	config -> data directory -> secret key -> store (migrations)
 //	-> check that the key opens every stored device password
 //	-> auth (bootstrap admin) -> connector registry (routeros)
 //	-> health checker, dispatcher, channel sync, inbox pollers
@@ -63,6 +63,7 @@ import (
 	"github.com/m4drak/tikker/internal/sending"
 	"github.com/m4drak/tikker/internal/sms"
 	"github.com/m4drak/tikker/internal/store"
+	"github.com/m4drak/tikker/internal/store/pg"
 	"github.com/m4drak/tikker/internal/store/sqlite"
 	"github.com/m4drak/tikker/internal/version"
 	"github.com/m4drak/tikker/internal/web"
@@ -124,7 +125,7 @@ type App struct {
 	log *slog.Logger
 	clk clock.Clock
 
-	store   *sqlite.Store
+	store   store.Store
 	auth    *auth.Service
 	disp    *queue.Dispatcher
 	health  *health.Checker
@@ -197,14 +198,20 @@ func New(ctx context.Context, opts Options) (_ *App, err error) {
 	}
 	creds := secrets.NewDeviceCredentials(ring)
 
-	dbPath := filepath.Join(cfg.DataDir, DatabaseFile)
-	st, err := sqlite.Open(ctx, sqlite.Options{Path: dbPath, Synchronous: cfg.SQLiteSynchronous, Clock: clk})
+	if cfg.PostgresAllowsRemotePlaintext() {
+		log.Warn("PostgreSQL connection allows remote plaintext; use sslmode=verify-full")
+	}
+	st, err := openStore(ctx, cfg, clk, false)
 	if err != nil {
-		return nil, fmt.Errorf("database %s: %w", dbPath, err)
+		return nil, fmt.Errorf("database: %w", err)
 	}
 	a.store = st
 	cleanup = append(cleanup, func() { _ = st.Close() })
-	log.Info("database opened", slog.String("path", dbPath))
+	if cfg.DBDriver == "postgres" {
+		log.Info("database opened", slog.String("driver", cfg.DBDriver))
+	} else {
+		log.Info("database opened", slog.String("path", filepath.Join(cfg.DataDir, DatabaseFile)))
+	}
 
 	devices, err := st.Devices().List(ctx)
 	if err != nil {
@@ -424,10 +431,26 @@ func (a *App) initPipeline(creds *secrets.DeviceCredentials, reg *connector.Regi
 	return nil
 }
 
+func openStore(ctx context.Context, cfg config.Config, clk clock.Clock, verifySchemaOnly bool) (store.Store, error) {
+	switch cfg.DBDriver {
+	case "postgres":
+		return pg.Open(ctx, pg.Options{DSN: string(cfg.DBDSN), Clock: clk, VerifySchemaOnly: verifySchemaOnly})
+	case "", "sqlite":
+		path := filepath.Join(cfg.DataDir, DatabaseFile)
+		st, err := sqlite.Open(ctx, sqlite.Options{Path: path, Synchronous: cfg.SQLiteSynchronous, Clock: clk})
+		if err != nil {
+			return nil, fmt.Errorf("open %s: %w", path, err)
+		}
+		return st, nil
+	default:
+		return nil, fmt.Errorf("unsupported database driver %q", cfg.DBDriver)
+	}
+}
+
 // newMailNotifier builds the e-mail notifications of inbound SMS
 // (ADR 0004). The relay password comes from the configuration or a file;
 // it is never logged.
-func newMailNotifier(cfg config.Config, st *sqlite.Store, clk clock.Clock, log *slog.Logger, retry domain.RetryPolicy) (*mailnotify.Sender, error) {
+func newMailNotifier(cfg config.Config, st store.Store, clk clock.Clock, log *slog.Logger, retry domain.RetryPolicy) (*mailnotify.Sender, error) {
 	c := cfg.MailNotify
 	password := string(c.Password)
 	if c.PasswordFile != "" {
@@ -673,7 +696,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.bg.Add(2)
 	go func() {
 		defer a.bg.Done()
-		a.store.RunRetention(a.runCtx, a.clk, RetentionInterval, a.cfg.Retention, a.log)
+		a.runRetention(a.runCtx)
 	}()
 	go func() {
 		defer a.bg.Done()

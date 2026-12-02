@@ -43,6 +43,8 @@ type Config struct {
 	Retention           time.Duration       `yaml:"retention"`
 	LogLevel            string              `yaml:"log_level"`
 	LogFormat           string              `yaml:"log_format"`
+	DBDriver            string              `yaml:"db_driver"`
+	DBDSN               Secret              `yaml:"db_dsn"`
 	SQLiteSynchronous   string              `yaml:"sqlite_synchronous"`
 	Retry               RetryConfig         `yaml:"retry"`
 	TLS                 TLSConfig           `yaml:"tls"`
@@ -247,6 +249,7 @@ func Default() Config {
 		Retention:           2160 * time.Hour,
 		LogLevel:            "info",
 		LogFormat:           "json",
+		DBDriver:            "sqlite",
 		SQLiteSynchronous:   "NORMAL",
 		// Session timeouts as auth.DefaultSessionIdleTimeout and
 		// auth.DefaultSessionAbsoluteTimeout (SPEC §7).
@@ -334,6 +337,8 @@ func (c Config) entries() []entry {
 		{"retention", strconv.Quote(c.Retention.String())},
 		{"log_level", strconv.Quote(c.LogLevel)},
 		{"log_format", strconv.Quote(c.LogFormat)},
+		{"db_driver", strconv.Quote(c.DBDriver)},
+		{"db_dsn", strconv.Quote(c.DBDSN.String())},
 		{"sqlite_synchronous", strconv.Quote(c.SQLiteSynchronous)},
 		{"retry.max_attempts", strconv.Itoa(c.Retry.MaxAttempts)},
 		{"retry.base", strconv.Quote(c.Retry.Base.String())},

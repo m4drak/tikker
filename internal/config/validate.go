@@ -19,6 +19,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/m4drak/tikker/internal/logging"
 )
 
@@ -56,6 +59,8 @@ var (
 	sRetention           = setting{"retention", envRetention}
 	sLogLevel            = setting{"log_level", envLogLevel}
 	sLogFormat           = setting{"log_format", envLogFormat}
+	sDBDriver            = setting{"db_driver", envDBDriver}
+	sDBDSN               = setting{"db_dsn", envDBDSN}
 	sSQLiteSynchronous   = setting{"sqlite_synchronous", envSQLiteSynchronous}
 	sRetryMaxAttempts    = setting{"retry.max_attempts", envRetryMaxAttempts}
 	sRetryBase           = setting{"retry.base", envRetryBase}
@@ -157,8 +162,22 @@ func Validate(c Config) error {
 	default:
 		add(sLogFormat.errorf("must be json or text, got %q", c.LogFormat))
 	}
-	if !sqliteSynchronousModes[c.SQLiteSynchronous] {
-		add(sSQLiteSynchronous.errorf("must be OFF, NORMAL, FULL or EXTRA, got %q", c.SQLiteSynchronous))
+	switch c.DBDriver {
+	case "", "sqlite":
+		if strings.TrimSpace(string(c.DBDSN)) != "" {
+			add(sDBDSN.errorf("is only valid with the postgres driver"))
+		}
+		if !sqliteSynchronousModes[c.SQLiteSynchronous] {
+			add(sSQLiteSynchronous.errorf("must be OFF, NORMAL, FULL or EXTRA, got %q", c.SQLiteSynchronous))
+		}
+	case "postgres":
+		if strings.TrimSpace(string(c.DBDSN)) == "" {
+			add(sDBDSN.errorf("is required for postgres"))
+		} else if _, err := pgx.ParseConfig(string(c.DBDSN)); err != nil {
+			add(sDBDSN.errorf("must be a valid PostgreSQL connection string"))
+		}
+	default:
+		add(sDBDriver.errorf("must be sqlite or postgres"))
 	}
 
 	add(validateRetry(c.Retry))
@@ -234,6 +253,31 @@ func validateAddr(s setting, addr string) error {
 		return s.errorf("port must be between 1 and 65535, got %q", port)
 	}
 	return nil
+}
+
+// PostgresAllowsRemotePlaintext reports whether the configured PostgreSQL
+// connection can use TCP without TLS to a host outside the loopback interface.
+func (c Config) PostgresAllowsRemotePlaintext() bool {
+	if c.DBDriver != "postgres" || strings.TrimSpace(string(c.DBDSN)) == "" {
+		return false
+	}
+	cfg, err := pgx.ParseConfig(string(c.DBDSN))
+	if err != nil {
+		return false
+	}
+	isRemote := func(host string, port uint16) bool {
+		network, _ := pgconn.NetworkAddress(host, port)
+		return network == "tcp" && !HostIsLoopback(host)
+	}
+	if cfg.TLSConfig == nil && isRemote(cfg.Host, cfg.Port) {
+		return true
+	}
+	for _, fallback := range cfg.Fallbacks {
+		if fallback.TLSConfig == nil && isRemote(fallback.Host, fallback.Port) {
+			return true
+		}
+	}
+	return false
 }
 
 // ListenIsLoopback reports whether a listen address binds a loopback

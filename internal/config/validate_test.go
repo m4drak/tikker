@@ -66,6 +66,19 @@ func TestValidate(t *testing.T) {
 		{name: "negative retention", mutate: func(c *Config) { c.Retention = -time.Hour }, wantErr: []string{"retention (TIKKER_RETENTION)"}},
 		{name: "unknown log level", mutate: func(c *Config) { c.LogLevel = "trace" }, wantErr: []string{"log_level (TIKKER_LOG_LEVEL)", "unknown log level"}},
 		{name: "unknown log format", mutate: func(c *Config) { c.LogFormat = "xml" }, wantErr: []string{"log_format (TIKKER_LOG_FORMAT)"}},
+		{name: "postgres with DSN", mutate: func(c *Config) {
+			c.DBDriver = "postgres"
+			c.DBDSN = "postgres://tikker:secret@localhost/tikker"
+		}},
+		{name: "postgres without DSN", mutate: func(c *Config) { c.DBDriver = "postgres" }, wantErr: []string{"db_dsn (TIKKER_DB_DSN)"}},
+		{name: "invalid DSN", mutate: func(c *Config) {
+			c.DBDriver = "postgres"
+			c.DBDSN = "host=127.0.0.1 password=secret-marker sslmode=invalid"
+		}, wantErr: []string{"must be a valid PostgreSQL connection string"}},
+		{name: "DSN with SQLite", mutate: func(c *Config) {
+			c.DBDSN = "postgres://localhost/tikker"
+		}, wantErr: []string{"is only valid with the postgres driver"}},
+		{name: "unknown database driver", mutate: func(c *Config) { c.DBDriver = "other" }, wantErr: []string{"db_driver (TIKKER_DB_DRIVER)"}},
 		{name: "unknown sqlite synchronous", mutate: func(c *Config) { c.SQLiteSynchronous = "MAYBE" }, wantErr: []string{"sqlite_synchronous (TIKKER_SQLITE_SYNCHRONOUS)"}},
 		{name: "zero retry attempts", mutate: func(c *Config) { c.Retry.MaxAttempts = 0 }, wantErr: []string{"retry.max_attempts (TIKKER_RETRY_MAX_ATTEMPTS)"}},
 		{name: "zero retry base", mutate: func(c *Config) { c.Retry.Base = 0 }, wantErr: []string{"retry.base (TIKKER_RETRY_BASE)"}},
@@ -289,4 +302,46 @@ func mailNotify(mod func(*MailNotifyConfig)) MailNotifyConfig {
 		mod(&m)
 	}
 	return m
+}
+
+func TestLoadPostgres(t *testing.T) {
+	const dsn = "postgres://tikker:secret@localhost/tikker"
+	env := testEnv(t.TempDir(), map[string]string{
+		"TIKKER_DB_DRIVER": " POSTGRES ",
+		"TIKKER_DB_DSN":    dsn,
+	})
+	cfg, err := Load(Options{Lookup: func(key string) (string, bool) {
+		value, ok := env[key]
+		return value, ok
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DBDriver != "postgres" || string(cfg.DBDSN) != dsn {
+		t.Fatal("PostgreSQL connection settings were not loaded")
+	}
+	if strings.Contains(cfg.String(), dsn) {
+		t.Fatal("effective configuration exposes the DSN")
+	}
+}
+
+func TestPostgresAllowsRemotePlaintext(t *testing.T) {
+	tests := []struct {
+		name, dsn string
+		want      bool
+	}{
+		{"loopback", "host=127.0.0.2 sslmode=disable", false},
+		{"socket", "host=/var/run/postgresql sslmode=disable", false},
+		{"remote prefer", "host=db.example.com sslmode=prefer", true},
+		{"remote secure", "host=db.example.com sslmode=verify-full", false},
+		{"remote fallback", "host=localhost,db.example.com sslmode=allow", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := Config{DBDriver: "postgres", DBDSN: Secret(tt.dsn)}
+			if got := cfg.PostgresAllowsRemotePlaintext(); got != tt.want {
+				t.Fatalf("PostgresAllowsRemotePlaintext() = %v, want %v", got, tt.want)
+			}
+		})
+	}
 }
