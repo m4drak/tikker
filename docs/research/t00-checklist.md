@@ -331,3 +331,32 @@ Nie commituj surowych wyników `ppp-client print`, dopóki ich nie przejrzysz.
 | 10.5 `/tool sms` po odłączeniu modemu | | |
 | 10.6 odbiór SMS na kanale szeregowym | | |
 | 10.6 pole `port` we wpisach skrzynki | | |
+
+## 11. `setup.rsc` na RouterOS 7.20+ (otwarte pytania z przeglądu PR #25)
+
+Poprawki `deploy/routeros/setup.rsc` dla RouterOS 7.20+ powstały na podstawie błędów z pierwszego uruchomienia.
+Poniższe założenia są w skrypcie oznaczone `[WERYFIKACJA]`. Sprawdź je przy T51 na 7.20+ i, jeśli to możliwe, na
+jednej wersji 7.16–7.19.
+
+1. **Flagi stanu kontenera.** Jakie właściwości logiczne zwraca `/container get [find comment=tikker]` (bez nazwy
+   właściwości) podczas pobierania, rozpakowywania, po błędzie pobierania i po zatrzymaniu? Czy `error` jest flagą,
+   czy nieudane pobranie zostawia wszystkie flagi na `false` albo `stopped=true`? Czy `stopped` może być ustawione
+   razem z `extracting` lub `error`?
+2. **Granica składni list.** Czy na 7.16–7.19 `:parse` odrzuca `/container mounts add list=…`,
+   `/container envs add list=…` i `/container add … mountlists=… envlists=…`? Czy wszystkie trzy zmiany weszły
+   w tej samej wersji? Zanotuj wpis `tikker setup: container list syntax: …` z logu.
+3. **`registry-url` a pełna nazwa obrazu.** Na 7.20 pełna nazwa `ghcr.io/…` była pobierana z `ghcr.io` mimo
+   `registry-url=https://registry-1.docker.io`. Czy tak samo jest na 7.16–7.19?
+4. **Archiwum obrazu (`imageFile`).** Czy `/container add file=usb1/tikker.tar` przyjmuje archiwum z `docker save`
+   obrazu jednej architektury? A jednoarchitekturowy tar OCI (`docker buildx --output type=docker`)? Czy ścieżka
+   bez wiodącego `/` jest poprawna?
+5. **Asynchroniczne `/certificate sign`.** Czy na wolnym sprzęcie `private-key=yes` pojawia się przed odciskiem?
+   Czy `/certificate sign tikker-api ca=tikker-ca` działa bez `trusted=yes` na `tikker-ca` na wszystkich wersjach?
+
+| Pytanie | Wersja RouterOS | Wynik | Potwierdzone? |
+|---|---|---|---|
+| 11.1 flagi stanu kontenera | | | |
+| 11.2 granica składni list | | | |
+| 11.3 `registry-url` a pełna nazwa | | | |
+| 11.4 format archiwum `imageFile` | | | |
+| 11.5 asynchroniczne podpisywanie | | | |
