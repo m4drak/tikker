@@ -18,17 +18,17 @@ Uwagi ogólne:
    /system routerboard print
    /system package print
    /interface lte print
-   /interface lte info lte1 once
+   /interface lte monitor lte1 once
    /port print
    ```
-   Zanotuj: wersja RouterOS i kanał (stable/long-term), model, architektura, RAM, modem (model, firmware), operator.
+   Zanotuj: wersja RouterOS i kanał (stable/long-term), model, architektura, RAM, modem (model, firmware), operator. W RouterOS 7 nie ma `/interface lte info`; model i firmware modemu pokazuje `monitor`. Przed wklejeniem wyników gdziekolwiek zamaskuj IMEI, IMSI i ICCID.
 3. Włącz REST: `/ip service set www-ssl disabled=no address=<IP komputera>/32` (lub `www` tylko w sieci zaufanej). Certyfikat self-signed: odcisk z `/certificate print detail` (pole `fingerprint`, SHA-256) albo `openssl s_client -connect <ip>:443 </dev/null | openssl x509 -noout -fingerprint -sha256`.
 4. Skonfiguruj SMS:
    ```
    /tool sms set port=lte1 receive-enabled=yes secret=<dowolne-testowe> auto-erase=yes remove-sent-sms-after-send=yes
    /tool sms print
    ```
-   Sprawdź, że `status=running`. Zanotuj, czy polecenia przyjmują `auto-erase` i `remove-sent-sms-after-send` w tej wersji.
+   Sprawdź, że `status=running`. Zanotuj, czy polecenia przyjmują `auto-erase` i `remove-sent-sms-after-send` w tej wersji (w 7.24.2 nie ma `auto-erase`).
 5. Ręczny test z konsoli (kontrola, że SMS w ogóle działa): `/tool sms send lte1 "+48XXXXXXXXX" message="test konsola"`. Telefon musi dostać wiadomość.
 6. Zmienne środowiskowe na komputerze pomiarowym (hasło tylko w env, nie we flagach):
    ```
@@ -61,7 +61,7 @@ Zestawy do wypróbowania (od najuboższego; `!x` nie jest potrzebne, wystarczy b
 | 7 | `api,read,write,test` (bez `rest-api`) | `… -label p7` |
 | 8 | dodatkowo `policy`, `local`, `reboot` do najuboższego zestawu, który działa | tylko jeśli wszystko wyżej zawodzi (por. forum, v7.8) |
 
-Po każdej zmianie polityk **odczekaj ok. 10 minut albo zrestartuj usługę `www-ssl`**: REST buforuje poświadczenia ok. 10 minut [F4 w routeros-sms.md]. Wyniki: `matrix` w `summary.json` (status HTTP i treść błędu dla `GET /tool/sms`, `GET inbox`, `POST send` itd.).
+REST buforuje poświadczenia [F4 w routeros-sms.md], a w 7.24.2 restart `www-ssl` tego nie czyści. **Każdy zestaw testuj na nowym użytkowniku we własnej grupie** (np. `tg1`/`t1`, `tg2`/`t2`…); zmiana polityk istniejącej grupy daje fałszywe wyniki. Wyniki: `matrix` w `summary.json` (status HTTP i treść błędu dla `GET /tool/sms`, `GET inbox`, `POST send` itd.).
 Zapisz najmniejszy działający zestaw oraz które wywołania wymagają `test`, `write` albo `read`.
 
 Dalsze eksperymenty używają użytkownika z najmniejszym działającym zestawem (jeśli któryś nie działa, użyj pełnego `api,rest-api,read,write,test`).

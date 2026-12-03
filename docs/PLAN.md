@@ -70,6 +70,7 @@ Format każdego zadania: **cel**, **wynik**, **kryteria akceptacji**, **zależno
   - procedura `device-mode`.
 - **Kryteria:** każdy punkt [WERYFIKACJA] ma odpowiedź „potwierdzone/obalone + dowód”. SPEC jest zaktualizowany.
 - **Stan (2026-11-19):** część agentowa gotowa. Pomiary na sprzęcie **odłożone** decyzją właściciela. Do tego czasu kod opiera się na researchu, a założenia są oznaczone `ASSUMPTION(T00)` i [WERYFIKACJA].
+- **Stan (2026-12-02):** pomiary na Chateau LTE12 (RouterOS 7.24.2, modem EG12-EA w trybie MBIM) wpisane do `docs/research/routeros-sms.md` (sekcja 5): W1–W5, W7–W13, W17 zmierzone, W6 częściowo. Nie wykonano: scenariuszy braku SIM, PIN-u i zasięgu (odłożone decyzją właściciela) ani testu kontenera (W14–W16). Do zrobienia osobno: naniesienie zmian na SPEC, zmiana klasyfikacji błędów konektora (L3, sekcja 2 pkt 6), poprawki `probe` (sekcja 5.10), golden files dla T12.
 - **Zależności:** brak. **Wymaga człowieka z urządzeniem** (agent przygotowuje skrypty i checklistę, człowiek uruchamia).
 - **Model:** Claude Sonnet. **Alternatywa:** Gemini Pro (research dokumentacji).
 

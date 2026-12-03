@@ -40,7 +40,7 @@ Modeli spoza tabeli nie sprawdzano; zajrzyj na stronę produktu na mikrotik.com.
 ## 2. Przygotowanie routera
 
 1. Zaktualizuj RouterOS do ≥ 7.16 (`/system package update`), upewnij się, że modem działa:
-   `/interface lte print`, `/interface lte info lte1 once`.
+   `/interface lte print`, `/interface lte monitor lte1 once`.
 2. Sprawdź architekturę i pamięć: `/system resource print` (`architecture-name`, `total-memory`).
 3. Zrób kopię konfiguracji: `/system backup save` i `/export file=przed-tikker`. Skrypt niczego nie usuwa,
    ale zmienia usługi, firewall i użytkowników.
