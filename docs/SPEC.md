@@ -84,9 +84,11 @@ Aplikacja nie wie, w którym trybie działa. Różni się tylko konfiguracja (ad
 - RouterOS ≥ 7.16 (robocze minimum wg T00: m.in. `polling` w `/tool sms`) [WERYFIKACJA].
 - Włączona usługa `www-ssl` (zalecana) albo `www`, z ograniczeniem `address=` do IP tikkera / podsieci veth.
 - `/tool sms set port=lte1 receive-enabled=yes`.
-- Dedykowany użytkownik i grupa z minimalnymi politykami: `api`, `rest-api`, `read`, `write`
-  [WERYFIKACJA: czy `send` wymaga dodatkowo `test`/`policy`]. RouterOS buforuje poświadczenia REST ok. 10 min.
-- Zalecane: `/tool sms set auto-erase=yes`; przy modemach MBIM także usuwanie wysłanych SMS (zapełniają SIM).
+- Dedykowany użytkownik i grupa z minimalnymi politykami: `api`, `rest-api`, `read`, `write`, `test`
+  (T00: `test` jest potrzebne do `/tool sms send`, `write` do usuwania ze skrzynki). RouterOS buforuje poświadczenia
+  REST ok. 10 min, a restart `www-ssl` tego nie czyści.
+- Zalecane: `/tool sms set auto-erase=yes`, jeśli wersja ma ten parametr (7.24.2 go nie ma i przy pełnej karcie sama
+  usuwa najstarszy SMS); przy modemach MBIM także `remove-sent-sms-after-send=yes` (wysłane SMS zapełniają SIM).
 - Modem USB jako port szeregowy (bez interfejsu `lte`, np. hEX + Huawei w trybie „stick”, ADR 0005):
   `/tool sms set port=usb2 channel=<kanał SMS> receive-enabled=yes`, gdzie kanał SMS jest inny niż `data-channel`
   w `/interface ppp-client` [WERYFIKACJA T68].

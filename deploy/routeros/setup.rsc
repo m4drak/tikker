@@ -98,14 +98,15 @@
 :log info "tikker setup: start, mode=$mode"
 
 # ---------------------------------------------------------------- user and group
-# Minimal policies: api + rest-api (REST), read + write (/tool sms send, inbox).
-# [WERYFIKACJA] `test` may also be required for /tool commands (forum reports differ,
-# routeros-sms.md W2); the T00 policy matrix will confirm the minimal set. REST caches
-# credentials for ~10 minutes after a change.
+# Minimal policies (measured in T00 on RouterOS 7.24.2, routeros-sms.md section 5.3):
+# api + rest-api (REST), read (GET), test (/tool sms send), write (/tool sms inbox remove).
+# REST caches credentials: a policy change does not reach a user that has already logged
+# in, even after restarting www-ssl. After upgrading an existing group, wait about 10
+# minutes before relying on SMS sending.
 :if ([:len [/user group find name=tikker]] = 0) do={
-  /user group add name=tikker policy=api,rest-api,read,write comment="tikker SMS gateway"
+  /user group add name=tikker policy=api,rest-api,read,write,test comment="tikker SMS gateway"
 } else={
-  /user group set [find name=tikker] policy=api,rest-api,read,write
+  /user group set [find name=tikker] policy=api,rest-api,read,write,test
 }
 :if ([:len [/user find name=$apiUser]] = 0) do={
   /user add name=$apiUser group=tikker password=$apiPassword address=$sourceCidr comment="tikker SMS gateway"
@@ -114,8 +115,11 @@
 }
 
 # ---------------------------------------------------------------- SMS
-# auto-erase: the router removes the oldest messages when storage is full (docs: since 6.44.6).
-/tool sms set port=$ltePort receive-enabled=yes auto-erase=yes
+/tool sms set port=$ltePort receive-enabled=yes
+# auto-erase (docs: since 6.44.6) removes the oldest messages when storage is full. RouterOS
+# 7.24.2 has no such parameter (T00) and already drops the oldest message on a full SIM, so
+# do not fail the whole script where it is missing.
+:do { /tool sms set auto-erase=yes } on-error={ :log info "tikker setup: auto-erase is not supported here" }
 # Not present in every version: do not fail the whole script. [WERYFIKACJA]
 :do { /tool sms set remove-sent-sms-after-send=yes } on-error={ :log warning "tikker setup: remove-sent-sms-after-send is not supported here" }
 :if ([:len $smsSecret] > 0) do={ /tool sms set secret=$smsSecret }

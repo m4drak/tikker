@@ -206,6 +206,6 @@ z właścicielem plików `65532:65532`.
 
 - Panel wystawiaj tylko przez HTTPS (Caddy/inny reverse proxy), z `TIKKER_BASE_URL` ustawionym na publiczny adres.
 - `TIKKER_TRUSTED_PROXIES` wpisuj tylko adresy własnego proxy; błędna wartość pozwala podszywać się pod IP klienta.
-- Konto RouterOS `tikker` ma tylko `api,rest-api,read,write` i jest ograniczone adresem; nie dawaj mu `policy`/`ssh`.
+- Konto RouterOS `tikker` ma tylko `api,rest-api,read,write,test` i jest ograniczone adresem; nie dawaj mu `policy`/`ssh`.
 - Plik `.env` i `/etc/tikker/tikker.env` mają mieć uprawnienia `0600`. Nie commituj ich ani zrzutów z numerami.
 - Zob. również sekcję „Bezpieczeństwo” w [deploy-mikrotik.md](deploy-mikrotik.md).
