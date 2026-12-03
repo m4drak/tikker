@@ -86,8 +86,11 @@ administracyjnym wystawionym do Internetu.
 
 2. Wgraj plik do routera (WinBox: Files, `scp`, lub `/tool fetch`) i uruchom: `/import file-name=setup.rsc`.
 3. Skrypt (idempotentny, można go uruchomić ponownie):
-   - tworzy grupę `tikker` (polityki `api`, `rest-api`, `read`, `write`) i użytkownika ograniczonego adresem do podsieci `veth`;
-   - ustawia `/tool sms set port=… receive-enabled=yes auto-erase=yes` (oraz `remove-sent-sms-after-send=yes`, jeśli wersja go zna);
+   - tworzy grupę `tikker` (polityki `api`, `rest-api`, `read`, `write`, `test`) i użytkownika ograniczonego adresem do podsieci `veth`;
+     bez `test` RouterOS odrzuca wysyłkę SMS, a bez `write` usuwanie wpisów ze skrzynki. Zmiana polityk istniejącej grupy
+     działa na zalogowanego już użytkownika dopiero po ok. 10 minutach (REST buforuje poświadczenia);
+   - ustawia `/tool sms set port=… receive-enabled=yes` oraz, jeśli wersja je zna, `auto-erase=yes`
+     i `remove-sent-sms-after-send=yes` (RouterOS 7.24.2 nie ma `auto-erase`, a przy pełnej karcie SIM sam usuwa najstarszy SMS);
    - tworzy lokalne CA `tikker-ca` i podpisany nim certyfikat `tikker-api` (SAN = `routerAddr`), włącza `www-ssl` z `address=` tylko dla podsieci `veth`, wyłącza `www`;
    - dodaje regułę firewall `input` zezwalającą podsieci `veth` na port 443 (na początku łańcucha);
    - tworzy bridge, `veth`, adres, mount `/data`, zmienne środowiskowe, kontener (`start-on-boot=yes`, `logging=yes`) i go uruchamia;

@@ -14,7 +14,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 | Zasób | Gdzie | Skutek utraty |
 |---|---|---|
-| Hasło routera (konto `tikker`, polityki `api,rest-api,read,write`) | `devices.password_enc` (AES-256-GCM) | rekonfiguracja routera z podsieci tikkera |
+| Hasło routera (konto `tikker`, polityki `api,rest-api,read,write,test`) | `devices.password_enc` (AES-256-GCM) | rekonfiguracja routera z podsieci tikkera |
 | Klucz szyfrujący | `TIKKER_SECRET_KEY` lub `/data/secret.key` | odszyfrowanie haseł routerów |
 | Tokeny API, sesje | tylko SHA-256 w bazie | wysyłka SMS na koszt właściciela SIM, odczyt skrzynki |
 | Treści SMS (w tym przychodzące kody 2FA/OTP na kartę SIM) | `messages.body` (retencja 90 dni) | wyciek danych osobowych (RODO), przejęcie kont powiązanych z numerem SIM |
