@@ -78,6 +78,7 @@ administracyjnym wystawionym do Internetu.
    | `apiUser`, `apiPassword` | konto RouterOS dla tikkera; hasło min. 12 znaków, długie i losowe (skrypt przerywa działanie przy `CHANGE-ME`) |
    | `routerAddr`, `vethGateway`, `vethAddress`, `vethNetwork` | adresacja `veth`; domyślnie brama `172.17.0.1`, kontener `172.17.0.2/24`; zmień, jeśli koliduje z istniejącą siecią |
    | `image` | obraz kontenera (nazwa `ghcr.io/m4drak/tikker` jest **placeholderem** do pierwszego wydania; patrz sekcja 5) |
+   | `imageFile` | zamiast `image`: ścieżka archiwum obrazu wgranego na router, np. `usb1/tikker.tar` (sekcja 5); puste = pobieranie z rejestru |
    | `mediaPath` | np. `usb1/tikker`; pod nim powstaną `root`, `data`, `pull` |
    | `adminPassword` | hasło pierwszego administratora panelu (min. 12 znaków) |
    | `baseUrl` | publiczny adres panelu, jeśli go znasz |
@@ -112,8 +113,10 @@ Bez opublikowanego obrazu pobieranie z `ghcr.io` kończy się w logu błędem `f
 (rejestr odpowiada tak samo na brak obrazu i brak uprawnień). Kontener zostaje wtedy dodany bez obrazu: usuń go
 (`/container remove [find comment=tikker]`), ustaw `image` lub `imageFile` i uruchom skrypt ponownie.
 
-Rejestr domyślny to `https://registry-1.docker.io` (`/container config registry-url`); dla innego rejestru zmień
-polecenie w skrypcie (dane logowania do rejestru: RouterOS ≥ 7.8).
+Skrypt ustawia `/container config registry-url=https://registry-1.docker.io`. Dotyczy to tylko nazw obrazów bez
+hosta (np. `tikker/tikker:latest`). Pełna nazwa z hostem, jak `ghcr.io/m4drak/tikker:latest`, jest pobierana z tego
+hosta: na RouterOS 7.20 log pokazuje zapytanie do `https://ghcr.io/v2/...`, a nie do Docker Hub. Dane logowania do
+prywatnego rejestru: RouterOS ≥ 7.8.
 
 Proces w obrazie działa jako `65532:65532`, a katalog zamontowany przez RouterOS należy do roota, więc skrypt
 ustawia `user=0:0`. Jeśli router odrzuca opcję `user` albo w logu pojawia się błąd zapisu do `/data`, to jest
@@ -132,7 +135,8 @@ nie uruchomisz. Zamiast tego:
    `TIKKER_ADMIN_PASSWORD` albo `TIKKER_SETUP_SECRET`, więc nie usuwaj samej zmiennej bez zastępstwa: zamień ją na
    `TIKKER_SETUP_SECRET` (min. 12 znaków; po utworzeniu użytkownika kreator jest wyłączony, więc sekret niczego
    nie odblokowuje). Najpierw dodaj `TIKKER_SETUP_SECRET` w `/container/envs`, potem usuń
-   `TIKKER_ADMIN_PASSWORD` (`/container/envs remove [find name=tikker key=TIKKER_ADMIN_PASSWORD]`)
+   `TIKKER_ADMIN_PASSWORD` (`/container/envs remove [find list=tikker key=TIKKER_ADMIN_PASSWORD]`;
+   przed RouterOS 7.20 zamiast `list=` jest `name=`)
    i uruchom ponownie kontener.
 3. Token API utwórz w panelu (**Tokeny API**; pokazywany tylko raz) albo przez API
    (`POST /api/v1/tokens`) z sesji administratora.
@@ -174,7 +178,8 @@ RouterOS nie aktualizuje obrazu kontenera w miejscu [niezweryfikowane na sprzęc
 1. Zrób kopię `/data` (sekcja 8).
 2. `/container stop [find comment=tikker]`, potem `/container remove [find comment=tikker]`.
    Mount i zmienne środowiskowe zostają, dane też (są na `mediaPath/data`).
-3. Zmień `image` na nowy tag (zalecane przypięte wersje zamiast `latest`) i ponownie uruchom `setup.rsc`.
+3. Zmień `image` na nowy tag (zalecane przypięte wersje zamiast `latest`) albo wgraj nowe archiwum i wskaż je
+   w `imageFile`, potem ponownie uruchom `setup.rsc`.
    Skrypt doda kontener od nowa i go wystartuje.
 4. Sprawdź log: `/log print where topics~"container"`, a w panelu stan kanałów.
 
@@ -220,9 +225,9 @@ oznacza, że przy bazie z urządzeniami tikker w ogóle nie wystartuje (przywró
 | Objaw | Co sprawdzić |
 |---|---|
 | `setup.rsc` przerywa z komunikatem o `container` | `device-mode` (`/system/device-mode/print`) i pakiet `container` (sekcja 3) |
-| Kontener ma status `error` / nie startuje | `/log print where topics~"container"`; pamięć; czy nośnik jest zamontowany (`/disk print`) |
+| Kontener ma status `error` (od RouterOS 7.20: flaga `error` zamiast pola `status`) / nie startuje | `/log print where topics~"container"`; pamięć; czy nośnik jest zamontowany (`/disk print`) |
 | Błąd zapisu do `/data` | uprawnienia mounta (opcja `user=0:0`), wolne miejsce na nośniku |
-| Nie ma ściągania obrazu | `/container config print`, dostęp routera do rejestru (DNS, firewall `output`), `tmpdir` na nośniku |
+| Nie ma ściągania obrazu / `auth error` w logu | czy obraz istnieje w rejestrze (sekcja 5), `/container config print`, dostęp routera do rejestru (DNS, firewall `output`), `tmpdir` na nośniku |
 | Test urządzenia: `unreachable` / `tls_error` | adres `172.17.0.1`, `www-ssl` (`/ip service print`), reguła firewall „tikker: REST API”, odcisk certyfikatu |
 | `auth_failed` / `insufficient_policy` | hasło, `address=` użytkownika, polityki grupy (dodaj `test`); odczekaj ok. 10 min na odświeżenie cache REST |
 | SMS w statusie `queued`, kanał `degraded` | `/interface lte monitor lte1 once` (rejestracja w sieci), SIM, `/tool sms print` (`status=running`) |

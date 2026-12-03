@@ -52,8 +52,9 @@
 # Image from a registry. ghcr.io/m4drak/tikker is published by the release workflow
 # (a v* tag); until the first release it does not exist and the pull ends with "auth error".
 :local image "ghcr.io/m4drak/tikker:latest"
-# Alternatively an image archive uploaded to the router (docker save / OCI tar for the
-# router's architecture), e.g. "usb1/tikker.tar". When set, it is used instead of image.
+# Alternatively an image archive uploaded to the router, e.g. "usb1/tikker.tar": a single-arch
+# tar for the router's architecture (docker save of an image built with --platform), not a
+# multi-arch OCI index. When set, it is used instead of image.
 :local imageFile ""
 # Storage medium (USB/microSD recommended: internal flash wears out, see the guide).
 # Path relative to the router root, e.g. "usb1/tikker" or "disk1/tikker".
@@ -124,28 +125,36 @@
 # the SHA-256 fingerprint of tikker-api (/certificate get tikker-api fingerprint), so the CA
 # never has to be trusted anywhere and hostname checks are not needed.
 # Signing a non-CA template without ca= fails on RouterOS 7 with "CA not found", hence the CA.
-# Each step checks private-key=yes, so a re-run finishes a half-done previous run (e.g. a
-# tikker-api template that exists but was never signed).
+# A certificate counts as signed when it has a private key and a fingerprint (sign may run
+# asynchronously and the key can appear first). Each step checks that, so a re-run finishes
+# a half-done previous run (e.g. a tikker-api template that exists but was never signed).
+# $1 certificate name; returns true when signed.
+:local certSigned do={
+  :if ([:len [/certificate find name=$1 private-key=yes]] = 0) do={ :return false }
+  :local fp ""
+  :do { :set fp [/certificate get [find name=$1] fingerprint] } on-error={}
+  :return ([:len $fp] > 0)
+}
 :if ([:len [/certificate find name=tikker-ca]] = 0) do={
   /certificate add name=tikker-ca common-name="tikker-ca" key-usage=key-cert-sign,crl-sign key-size=2048 days-valid=3650
 }
-:if ([:len [/certificate find name=tikker-ca private-key=yes]] = 0) do={
+:if (![$certSigned "tikker-ca"]) do={
   /certificate sign tikker-ca
-  # sign may run asynchronously: wait until the private key exists (up to ~60 s).
+  # wait until signing finishes (up to ~60 s).
   :local waited 0
-  :while ([:len [/certificate find name=tikker-ca private-key=yes]] = 0 && $waited < 60) do={ :delay 1s; :set waited ($waited + 1) }
+  :while (![$certSigned "tikker-ca"] && $waited < 60) do={ :delay 1s; :set waited ($waited + 1) }
 }
-:if ([:len [/certificate find name=tikker-ca private-key=yes]] = 0) do={ :error "setup.rsc: CA certificate tikker-ca was not signed" }
+:if (![$certSigned "tikker-ca"]) do={ :error "setup.rsc: CA certificate tikker-ca was not signed" }
 
 :if ([:len [/certificate find name=tikker-api]] = 0) do={
   /certificate add name=tikker-api common-name=$routerAddr subject-alt-name="IP:$routerAddr" key-usage=digital-signature,key-encipherment,tls-server key-size=2048 days-valid=3650
 }
-:if ([:len [/certificate find name=tikker-api private-key=yes]] = 0) do={
+:if (![$certSigned "tikker-api"]) do={
   /certificate sign tikker-api ca=tikker-ca
   :local waited 0
-  :while ([:len [/certificate find name=tikker-api private-key=yes]] = 0 && $waited < 60) do={ :delay 1s; :set waited ($waited + 1) }
+  :while (![$certSigned "tikker-api"] && $waited < 60) do={ :delay 1s; :set waited ($waited + 1) }
 }
-:if ([:len [/certificate find name=tikker-api private-key=yes]] = 0) do={ :error "setup.rsc: certificate tikker-api was not signed" }
+:if (![$certSigned "tikker-api"]) do={ :error "setup.rsc: certificate tikker-api was not signed" }
 
 # Only the tikker source may reach the REST API (container: veth subnet; server: server IP).
 /ip service set www-ssl certificate=tikker-api address=$sourceCidr disabled=no
@@ -204,77 +213,90 @@
   # tmpdir on external media, otherwise extracting the image fills the internal flash.
   /container config set registry-url=https://registry-1.docker.io tmpdir="$mediaPath/pull"
 
+  # Values are handed to :parse'd code (below) only through a temporary global, never
+  # concatenated into the code, so quotes, $ or ; in settings and passwords cannot break or
+  # inject commands. runParsed removes the global right after each command, also when it
+  # fails, so the admin password does not stay in /system script environment.
+  # Drop a leftover from an earlier interrupted run first.
+  /system script environment remove [find name="tikkerSetupVal"]
+  # $1 code (may read the global tikkerSetupVal; contains no secrets), $2 value for it.
+  :local runParsed do={
+    :global tikkerSetupVal
+    :set tikkerSetupVal $2
+    :local ok true
+    :local res
+    :do { :local f [:parse $1]; :set res [$f] } on-error={ :set ok false }
+    /system script environment remove [find name="tikkerSetupVal"]
+    :if (!$ok) do={ :error "setup.rsc: command failed: $1" }
+    :return $res
+  }
+
   # --- container list syntax. RouterOS 7.20 renamed it: mounts and envs are grouped with
   # list= (was name=) and /container add takes mountlists=/envlists= (was mounts=/envlist=).
   # A bad parameter name is a parse error for the whole block, even in a branch that never
   # runs, so the commands using these names are built as strings and run with :parse.
-  # Probe: "find list=" only parses on the new syntax. [WERYFIKACJA: exact version boundary]
+  # Probe: parse (never run) each renamed command in its new form; parameter names are
+  # checked at parse time. All three must agree. [WERYFIKACJA: exact version boundary]
+  :local newSyntax 0
+  :local probes {"/container mounts add list=probe src=probe dst=/probe"; "/container envs add list=probe key=PROBE value=probe"; "/container add remote-image=probe mountlists=probe envlists=probe"}
+  :foreach code in=$probes do={
+    :do { :local probe [:parse $code]; :set newSyntax ($newSyntax + 1) } on-error={}
+  }
+  :if ($newSyntax != 0 && $newSyntax != 3) do={ :error "setup.rsc: mixed /container syntax ($newSyntax of 3 new-style commands parse); configure the container by hand (see the guide)" }
   :local listParam "name"
   :local mountsParam "mounts"
   :local envsParam "envlist"
-  :do {
-    :local probe [:parse "/container mounts find list=tikker-data"]
-    $probe
+  :if ($newSyntax = 3) do={
     :set listParam "list"
     :set mountsParam "mountlists"
     :set envsParam "envlists"
-  } on-error={}
+  }
   :log info "tikker setup: container list syntax: $listParam= / $mountsParam= / $envsParam="
 
-  # Values are handed to the :parse'd code through a temporary global (removed at the end),
-  # so passwords with quotes or $ need no escaping.
-  :global tikkerSetupVal
-
   # --- data mount (SQLite and secret.key live here; back it up!)
-  :local cmd [:parse (":return [/container mounts find " . $listParam . "=tikker-data]")]
-  :if ([:len [$cmd]] = 0) do={
-    :set tikkerSetupVal "$mediaPath/data"
-    :set cmd [:parse (":global tikkerSetupVal; /container mounts add " . $listParam . "=tikker-data src=\$tikkerSetupVal dst=/data comment=tikker")]
-    $cmd
+  :if ([:len [$runParsed (":return [/container mounts find " . $listParam . "=tikker-data]") ""]] = 0) do={
+    $runParsed (":global tikkerSetupVal; /container mounts add " . $listParam . "=tikker-data src=\$tikkerSetupVal dst=/data comment=tikker") ("$mediaPath/data")
   }
 
   # --- environment variables. Values are visible in /container/envs and in router backups
-  # and exports, so treat those as sensitive.
-  # $1 key, $2 value, $3 list parameter name ("list" or "name").
-  :local setEnv do={
-    :global tikkerSetupVal
-    :set tikkerSetupVal $2
-    :local f [:parse (":return [/container envs find " . $3 . "=tikker key=" . $1 . "]")]
-    :if ([:len [$f]] = 0) do={
-      :set f [:parse (":global tikkerSetupVal; /container envs add " . $3 . "=tikker key=" . $1 . " value=\$tikkerSetupVal")]
-    } else={
-      :set f [:parse (":global tikkerSetupVal; /container envs set [find " . $3 . "=tikker key=" . $1 . "] value=\$tikkerSetupVal")]
-    }
-    $f
-  }
-  $setEnv "TIKKER_ADMIN_PASSWORD" $adminPassword $listParam
+  # and exports, so treat those as sensitive. Keys are fixed names, safe to put in code.
+  :local envVals {"TIKKER_ADMIN_PASSWORD"=$adminPassword}
   # Bound the argon2id peak in the container: one hash at a time (F-05, SPEC §7).
-  $setEnv "TIKKER_PASSWORD_HASH_CONCURRENCY" "1" $listParam
+  :set ($envVals->"TIKKER_PASSWORD_HASH_CONCURRENCY") "1"
   # https:// to the gateway needs no TIKKER_ALLOWED_HTTP_HOSTS: the REST API is reached over TLS
   # with a pinned fingerprint (see the guide).
-  :if ([:len $baseUrl] > 0) do={ $setEnv "TIKKER_BASE_URL" $baseUrl $listParam }
+  :if ([:len $baseUrl] > 0) do={ :set ($envVals->"TIKKER_BASE_URL") $baseUrl }
+  :foreach k,v in=$envVals do={
+    :local sel ($listParam . "=tikker key=" . $k)
+    :if ([:len [$runParsed (":return [/container envs find " . $sel . "]") ""]] = 0) do={
+      $runParsed (":global tikkerSetupVal; /container envs add " . $sel . " value=\$tikkerSetupVal") $v
+    } else={
+      $runParsed (":global tikkerSetupVal; /container envs set [find " . $sel . "] value=\$tikkerSetupVal") $v
+    }
+  }
 
   # --- container stdout goes to the "container" logging topic
   :if ([:len [/system logging find topics=container]] = 0) do={ /system logging add topics=container action=memory }
 
   # --- the container itself
   # Container state. RouterOS before 7.20 has a "status" property; newer versions expose
-  # flags (running, stopped, extracting, error) instead, and "get ... status" fails.
-  # [WERYFIKACJA: flag names on 7.20+]
+  # flags instead, and "get ... status" fails. Failure and transient flags are checked before
+  # the terminal ones, in case several are set at once. [WERYFIKACJA: flag names on 7.20+]
   :local ctrState do={
     :local info [/container get [find comment="tikker"]]
-    :if ([:typeof ($info->"status")] = "str") do={ :return ($info->"status") }
-    :foreach s in={"running";"stopped";"extracting";"error"} do={
+    :if ([:typeof ($info->"status")] = "str" && [:len ($info->"status")] > 0) do={ :return ($info->"status") }
+    :foreach s in={"error";"extracting";"stopping";"running";"stopped"} do={
       :if (($info->$s) = true) do={ :return $s }
     }
     :return "unknown"
   }
 
   :if ([:len [/container find comment="tikker"]] = 0) do={
-    :local source ("remote-image=\"" . $image . "\"")
-    :if ([:len $imageFile] > 0) do={ :set source ("file=\"" . $imageFile . "\"") }
-    :set cmd [:parse ("/container add " . $source . " interface=\"" . $vethName . "\" " . $envsParam . "=tikker " . $mountsParam . "=tikker-data root-dir=\"" . $mediaPath . "/root\" logging=yes start-on-boot=yes user=\"" . $ctrUser . "\" memory-max=" . $ctrMemoryMax . " dns=" . $vethGateway . " comment=tikker")]
-    $cmd
+    :local srcParam "remote-image"
+    :local src $image
+    :if ([:len $imageFile] > 0) do={ :set srcParam "file"; :set src $imageFile }
+    :local vals {"src"=$src; "iface"=$vethName; "root"=($mediaPath . "/root"); "user"=$ctrUser; "mem"=$ctrMemoryMax; "dns"=$vethGateway}
+    $runParsed (":global tikkerSetupVal; /container add " . $srcParam . "=(\$tikkerSetupVal->\"src\") interface=(\$tikkerSetupVal->\"iface\") " . $envsParam . "=tikker " . $mountsParam . "=tikker-data root-dir=(\$tikkerSetupVal->\"root\") logging=yes start-on-boot=yes user=(\$tikkerSetupVal->\"user\") memory-max=(\$tikkerSetupVal->\"mem\") dns=(\$tikkerSetupVal->\"dns\") comment=tikker") $vals
     :log info "tikker setup: container added, extracting the image"
     # Pulling and extracting is asynchronous: wait for stopped (up to ~5 min), stop on error.
     :local waited 0
@@ -290,12 +312,8 @@
   :local state [$ctrState]
   :if ($state = "stopped") do={ /container start [find comment="tikker"] }
   :if ($state != "stopped" && $state != "running") do={
-    /system script environment remove [find name="tikkerSetupVal"]
     :error "setup.rsc: container image not ready (state: $state). Check the log (topic container); to retry, remove the tikker container and run the script again"
   }
-
-  # Drop the temporary global (it may have held the admin password).
-  /system script environment remove [find name="tikkerSetupVal"]
 }
 
 :log info "tikker setup: done"
